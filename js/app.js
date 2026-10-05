@@ -1,0 +1,1378 @@
+const DEFAULT_UNITS = ['HMR', 'HSS', 'HMA', 'HCP', 'UPA IGARASSU', 'UPAE PALMARES', 'UPAE BELO JARDIM', 'UPAE CARUARU', 'UPAE ARCOVERDE', 'TODAS'];
+
+let DATA = { projects: [], history: [] };
+let USERS = [];
+let PROJECT_RESPONSIBLES = [];
+let UNITS = DEFAULT_UNITS.slice();
+let CURRENT_IS_ADMIN = false;
+let CURRENT_USER_ID = null;
+
+let currentProjectId = null;
+let projectVersionAtOpen = null; // Para controle de concorrência
+let updateTasks = [];
+let completedProjectsExpanded = false;
+
+async function loadData() {
+  try {
+    const [projRes, histRes, usersRes, responsiblesRes, unitsRes] = await Promise.all([
+      appApiClient.from('projects').select('*'),
+      appApiClient.from('history').select('*'),
+      appApiClient.from('profiles').select('id, email, full_name').order('email'),
+      appApiClient.from('project_responsibles').select('project_id, user_id'),
+      appApiClient.from('units').select('name').order('name')
+    ]);
+
+    if (projRes.error) throw projRes.error;
+    if (histRes.error) throw histRes.error;
+    if (usersRes.error) throw usersRes.error;
+    if (responsiblesRes.error) throw responsiblesRes.error;
+    if (unitsRes.error) throw unitsRes.error;
+
+    DATA = { projects: projRes.data, history: histRes.data };
+    USERS = usersRes.data || [];
+    PROJECT_RESPONSIBLES = responsiblesRes.data || [];
+    UNITS = (unitsRes.data || []).map(unit => unit.name);
+    DATA.projects.forEach(project => {
+      const assignedEmails = PROJECT_RESPONSIBLES
+        .filter(item => item.project_id === project.id)
+        .map(item => {
+          const user = USERS.find(candidate => candidate.id === item.user_id);
+          return user?.full_name || user?.email;
+        })
+        .filter(Boolean);
+      if (assignedEmails.length) project.responsavel = assignedEmails.join(', ');
+    });
+  } catch(e) {
+    console.error('Erro ao carregar dados da API:', e);
+    showToast('Erro ao conectar com o banco de dados');
+    DATA = { projects: [], history: [] };
+    USERS = [];
+    PROJECT_RESPONSIBLES = [];
+    UNITS = DEFAULT_UNITS.slice();
+  }
+  init();
+}
+
+function recalculateProject(p) {
+  const hist = DATA.history.filter(h => h.projeto_id === p.id);
+  if (hist.length === 0) {
+    p.pct = p.status === 'Concluído' ? 1 : 0;
+  } else {
+    const done = hist.filter(h => h.status_apos === 'Concluído').length;
+    p.pct = Math.round((done / hist.length) * 10000) / 10000;
+  }
+  const today = new Date(); today.setHours(0,0,0,0);
+  if (!p.inicio || !p.fim) {
+    p.dias_restantes = null;
+    p.situacao = p.pct >= 1 ? 'CONCLUÍDO' : 'PENDENTE CADASTRO';
+    p.duracao = null;
+  } else {
+    const fim = new Date(p.fim + 'T00:00:00');
+    const ini = new Date(p.inicio + 'T00:00:00');
+    p.duracao = Math.round((fim - ini) / 86400000);
+    p.dias_restantes = Math.round((fim - today) / 86400000);
+    if (p.pct >= 1) p.situacao = 'CONCLUÍDO';
+    else if (p.dias_restantes < 0) p.situacao = 'ATRASADO';
+    else if (p.dias_restantes <= 3) p.situacao = 'ATENÇÃO';
+    else p.situacao = 'NO PRAZO';
+  }
+}
+
+function recalculateAll() { DATA.projects.forEach(recalculateProject); }
+
+function pctColor(pct) {
+  if (pct >= 1) return 'bg-emerald-500';
+  if (pct >= 0.5) return 'bg-brand-500';
+  if (pct > 0) return 'bg-amber-500';
+  return 'bg-slate-300';
+}
+
+function situacaoBadge(s) {
+  return ({ 'NO PRAZO':'bg-emerald-100 text-emerald-800','ATENÇÃO':'bg-amber-100 text-amber-800','ATRASADO':'bg-red-100 text-red-800','CONCLUÍDO':'bg-blue-100 text-blue-800','PENDENTE CADASTRO':'bg-slate-100 text-slate-600' })[s] || 'bg-slate-100 text-slate-600';
+}
+
+function prioridadeBadge(p) {
+  return ({ 'Alta':'bg-red-100 text-red-700','Média':'bg-amber-100 text-amber-700','Baixa':'bg-slate-100 text-slate-600' })[p] || 'bg-slate-100 text-slate-600';
+}
+
+function statusBadge(s) {
+  return ({ 'Concluído':'bg-emerald-100 text-emerald-800','Em andamento':'bg-brand-100 text-brand-800','Em validação':'bg-violet-100 text-violet-800','Em espera':'bg-slate-100 text-slate-600','Não iniciado':'bg-slate-100 text-slate-500','Aguardando terceiro':'bg-orange-100 text-orange-800','Bloqueado':'bg-red-100 text-red-700' })[s] || 'bg-slate-100 text-slate-600';
+}
+
+function frenteFromId(id) {
+  if (id.startsWith('PROJ')) return 'Projetos';
+  if (id.startsWith('INFRA')) return 'Infraestrutura';
+  if (id.startsWith('TREINA')) return 'Treinamentos';
+  if (id.startsWith('DESAF')) return 'Desafios';
+  return 'Outros';
+}
+
+function projectType(project) {
+  return project.tipo || frenteFromId(project.id);
+}
+
+function projectIdPrefix(type) {
+  return ({
+    'Projetos': 'PROJ',
+    'Infraestrutura': 'INFRA',
+    'Treinamentos': 'TREINA',
+    'Desafios': 'DESAF',
+    'Outros': 'OUTR'
+  })[type] || 'OUTR';
+}
+
+function nextProjectId(type) {
+  const prefix = projectIdPrefix(type);
+  const idPattern = new RegExp('^' + prefix + '-(\\d+)$', 'i');
+  const maxSequence = DATA.projects.reduce((max, project) => {
+    const match = String(project.id || '').match(idPattern);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return prefix + '-' + String(maxSequence + 1).padStart(2, '0');
+}
+
+function updateGeneratedProjectId() {
+  if (document.getElementById('proj-mode').value !== 'new') return;
+  document.getElementById('proj-id').value = nextProjectId(document.getElementById('proj-tipo').value);
+}
+
+function formatDate(d) {
+  if (!d) return '—';
+  const [y,m,day] = d.split('-');
+  return day + '/' + m + '/' + y;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+
+function inlineJsArgument(value) {
+  return escapeHtml(JSON.stringify(String(value ?? '')));
+}
+
+function badge(className, label) {
+  return '<span class="' + className + ' px-2 py-1 rounded-full text-xs font-medium">' + escapeHtml(label) + '</span>';
+}
+
+function formatPct(p) { return Math.round((p||0)*100) + '%'; }
+function todayISO() { return new Date().toISOString().slice(0,10); }
+function showToast(msg) {
+  document.getElementById('toast-msg').textContent = msg;
+  const t = document.getElementById('toast');
+  t.classList.remove('hidden');
+  setTimeout(() => t.classList.add('hidden'), 2500);
+}
+
+// ========== AUTHENTICATION SYSTEM ==========
+let authMode = 'login'; // 'login' or 'signup'
+
+async function checkUserSession() {
+  const overlay = document.getElementById('login-overlay');
+
+  if (new URLSearchParams(window.location.search).has('reset_token')) {
+    overlay.classList.add('hidden');
+    openPasswordModal(true);
+    return;
+  }
+
+  const { data: { session } } = await appApiClient.auth.getSession();
+  if (session) {
+    const approved = await checkAdminStatus();
+    if (!approved) {
+      await appApiClient.auth.signOut();
+      overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+      document.getElementById('pending-users-alert').classList.add('hidden');
+      DATA = { projects: [], history: [] };
+      USERS = [];
+      PROJECT_RESPONSIBLES = [];
+      init();
+      showToast(approved === false
+        ? 'Cadastro pendente de aprovação pelo administrador.'
+        : approved === 'inactive'
+          ? 'Esta conta está inativa. Solicite a reativação a um administrador.'
+          : 'Não foi possível verificar a aprovação. Tente novamente.');
+      return;
+    }
+    overlay.classList.add('opacity-0', 'pointer-events-none');
+    setTimeout(() => overlay.classList.add('hidden'), 300);
+    await loadData();
+    if (CURRENT_IS_ADMIN) await loadPendingUsers();
+  } else {
+    overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+    DATA = { projects: [], history: [] };
+    USERS = [];
+    PROJECT_RESPONSIBLES = [];
+    CURRENT_IS_ADMIN = false;
+    CURRENT_USER_ID = null;
+    document.getElementById('pending-users-alert').classList.add('hidden');
+    document.getElementById('btn-admin').classList.add('hidden');
+    document.getElementById('btn-admin').classList.remove('flex');
+    init();
+  }
+}
+
+function toggleAuthMode() {
+  authMode = authMode === 'login' ? 'signup' : 'login';
+  const title = document.getElementById('auth-title');
+  const subtitle = document.getElementById('auth-subtitle');
+  const submitBtn = document.getElementById('auth-submit');
+  const toggleText = document.getElementById('auth-toggle-text');
+  const toggleBtn = document.getElementById('auth-toggle-btn');
+
+  if (authMode === 'signup') {
+    title.textContent = 'Criar Conta';
+    subtitle.textContent = 'Cadastre-se para acessar o sistema';
+    submitBtn.textContent = 'Cadastrar';
+    toggleText.textContent = 'Já tem conta?';
+    toggleBtn.textContent = 'Faça login';
+    document.getElementById('forgot-password-btn').classList.add('hidden');
+  } else {
+    title.textContent = 'Bem-vindo';
+    subtitle.textContent = 'Faça login para acessar o Monitoramento de Projetos';
+    submitBtn.textContent = 'Entrar';
+    toggleText.textContent = 'Não tem conta?';
+    toggleBtn.textContent = 'Cadastre-se';
+    document.getElementById('forgot-password-btn').classList.remove('hidden');
+  }
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('auth-email').value;
+  const password = document.getElementById('auth-password').value;
+  const submitBtn = document.getElementById('auth-submit');
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Processando...';
+
+  try {
+    if (authMode === 'login') {
+      const { data, error } = await appApiClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+    } else {
+      const { data, error } = await appApiClient.auth.signUp({ email, password });
+      if (error) throw error;
+      showToast('Cadastro recebido. Confirme o e-mail, se solicitado, e aguarde aprovação do administrador.');
+    }
+    await checkUserSession();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = authMode === 'login' ? 'Entrar' : 'Cadastrar';
+  }
+}
+
+async function requestPasswordReset() {
+  const email = document.getElementById('auth-email').value.trim();
+  if (!email) return showToast('Informe seu e-mail para receber o link de redefinição');
+
+  const { error } = await appApiClient.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin + window.location.pathname
+  });
+  if (error) return showToast('Erro ao solicitar redefinição: ' + error.message);
+  showToast('Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.');
+}
+
+function openPasswordModal(recovery = false) {
+  const modal = document.getElementById('password-modal');
+  document.getElementById('password-modal-title').textContent = recovery ? 'Definir nova senha' : 'Alterar senha';
+  document.getElementById('password-modal-description').textContent = recovery
+    ? 'Escolha uma nova senha para sua conta.'
+    : 'Use pelo menos 12 caracteres para proteger sua conta.';
+  document.getElementById('password-modal-cancel').classList.toggle('hidden', recovery);
+  modal.classList.remove('hidden');
+  document.getElementById('new-password').focus();
+}
+
+function closePasswordModal() {
+  document.getElementById('password-modal').classList.add('hidden');
+  document.getElementById('password-form').reset();
+}
+
+async function saveOwnPassword(event) {
+  event.preventDefault();
+  const recovery = new URLSearchParams(window.location.search).has('reset_token');
+  const password = document.getElementById('new-password').value;
+  const confirmation = document.getElementById('new-password-confirm').value;
+  if (password.length < 12) return showToast('A senha deve ter pelo menos 12 caracteres.');
+  if (password !== confirmation) return showToast('As senhas não coincidem.');
+
+  const { error } = await appApiClient.auth.updateUser({ password });
+  if (error) return showToast('Erro ao alterar senha: ' + error.message);
+  closePasswordModal();
+  if (recovery) {
+    document.getElementById('login-overlay').classList.remove('hidden', 'opacity-0', 'pointer-events-none');
+  }
+  showToast('Senha alterada com sucesso.');
+}
+
+async function handleLogout() {
+  try {
+    const { error } = await appApiClient.auth.signOut();
+    if (error) throw error;
+    showToast('Sessão encerrada com sucesso');
+    await checkUserSession();
+  } catch (error) {
+    showToast('Erro ao sair: ' + error.message);
+  }
+}
+
+// ========== ADMIN LOGIC ==========
+async function checkAdminStatus() {
+  const adminButton = document.getElementById('btn-admin');
+  CURRENT_IS_ADMIN = false;
+  adminButton.classList.add('hidden');
+  adminButton.classList.remove('flex');
+
+  const { data: { user }, error: userError } = await appApiClient.auth.getUser();
+  if (userError) {
+    console.error('Erro ao identificar usuário:', userError);
+    return null;
+  }
+  if (!user) return null;
+  CURRENT_USER_ID = user.id;
+
+  const { data, error } = await appApiClient
+    .from('profiles')
+    .select('role, approved, active')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao verificar aprovação do perfil:', error);
+    return null;
+  }
+
+  if (!data || data.approved !== true) return false;
+  if (data.active !== true) return 'inactive';
+
+  if (data && data.role === 'admin') {
+    CURRENT_IS_ADMIN = true;
+    adminButton.classList.remove('hidden');
+    adminButton.classList.add('flex');
+  }
+  return true;
+}
+
+function openAdminModal() {
+  if (!CURRENT_IS_ADMIN) return showToast('Acesso permitido somente a administradores');
+  document.getElementById('admin-modal').classList.remove('hidden');
+  loadAdminList();
+  loadPendingUsers();
+  renderUnitList();
+}
+
+function closeAdminModal() {
+  document.getElementById('admin-modal').classList.add('hidden');
+}
+
+async function loadAdminList() {
+  const list = document.getElementById('user-list');
+  const { data, error } = await appApiClient.functions.invoke('manage-users', { body: { action: 'list' } });
+  if (error || !data?.users) {
+    console.error('Erro ao carregar usuários:', error || data?.error);
+    list.innerHTML = '<tr><td colspan="4" class="px-4 py-3 text-slate-500">Não foi possível carregar. Configure a função manage-users.</td></tr>';
+    showToast('Erro ao carregar usuários');
+    return;
+  }
+
+  list.innerHTML = data.users.map(user => `
+    <tr class="hover:bg-slate-50 transition">
+      <td class="px-3 py-3"><p class="font-medium text-slate-800">${escapeHtml(user.full_name || 'Sem nome')}</p><p class="text-xs text-slate-500">${escapeHtml(user.email || '')}</p></td>
+      <td class="px-3 py-3 text-slate-700">${user.role === 'admin' ? 'Administrador' : 'Usuário'}</td>
+      <td class="px-3 py-3"><span class="text-xs ${user.active ? 'text-emerald-700' : user.approved ? 'text-red-700' : 'text-amber-700'}">${user.active ? (user.approved ? 'Ativo' : 'Pendente') : 'Inativo'}</span></td>
+      <td class="px-3 py-3"><div class="flex flex-wrap gap-1">
+        <button type="button" onclick="openUserEditModal(${inlineJsArgument(user.id)}, ${inlineJsArgument(user.full_name || '')}, ${inlineJsArgument(user.email || '')}, ${inlineJsArgument(user.role)})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">Editar</button>
+        <button type="button" onclick="sendUserPasswordReset(${inlineJsArgument(user.email || '')})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">Enviar acesso</button>
+        ${user.id !== CURRENT_USER_ID ? `<button type="button" onclick="setUserActive(${inlineJsArgument(user.id)}, ${!user.active})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">${user.active ? 'Inativar' : 'Ativar'}</button><button type="button" onclick="deleteUser(${inlineJsArgument(user.id)}, ${inlineJsArgument(user.email || '')})" class="px-2 py-1 rounded border border-red-200 text-xs text-red-700 hover:bg-red-50">Excluir</button>` : ''}
+      </div></td>
+    </tr>
+  `).join('');
+}
+
+function openUserEditModal(userId, fullName, email, role) {
+  document.getElementById('edit-user-id').value = userId;
+  document.getElementById('edit-user-name').value = fullName;
+  document.getElementById('edit-user-email').value = email;
+  document.getElementById('edit-user-role').value = role;
+  document.getElementById('user-edit-modal').classList.remove('hidden');
+}
+
+function closeUserEditModal() {
+  document.getElementById('user-edit-modal').classList.add('hidden');
+}
+
+async function manageUser(payload, successMessage) {
+  if (!CURRENT_IS_ADMIN) return showToast('Gestão de usuários exige um administrador conectado.');
+  const { data, error } = await appApiClient.functions.invoke('manage-users', { body: payload });
+  if (error || data?.error) {
+    let message = data?.error;
+    if (!message && error?.context?.json) {
+      try {
+        const responseBody = await error.context.clone().json();
+        message = responseBody?.error || responseBody?.message;
+      } catch {
+        // The function may return a non-JSON error response.
+      }
+    }
+    message ||= error?.context?.status
+      ? `${error.message} (HTTP ${error.context.status})`
+      : error?.message || 'Erro inesperado';
+    console.error('Erro na gestão de usuários:', error || message);
+    return showToast('Não foi possível concluir: ' + message);
+  }
+  showToast(successMessage);
+  await loadAdminList();
+  return data;
+}
+
+async function createManagedUser(event) {
+  event.preventDefault();
+  const fullName = document.getElementById('new-user-name').value.trim();
+  const email = document.getElementById('new-user-email').value.trim().toLowerCase();
+  const role = document.getElementById('new-user-role').value;
+  if (!fullName || !email) return showToast('Informe nome e e-mail.');
+  const result = await manageUser({ action: 'create', full_name: fullName, email, role }, 'Usuário cadastrado sem envio de e-mail.');
+  if (result) document.getElementById('user-create-form').reset();
+}
+
+async function saveManagedUser(event) {
+  event.preventDefault();
+  const userId = document.getElementById('edit-user-id').value;
+  const fullName = document.getElementById('edit-user-name').value.trim();
+  const email = document.getElementById('edit-user-email').value.trim().toLowerCase();
+  const role = document.getElementById('edit-user-role').value;
+  const result = await manageUser({ action: 'update', id: userId, full_name: fullName, email, role }, 'Usuário atualizado.');
+  if (result) closeUserEditModal();
+}
+
+async function setUserActive(userId, active) {
+  const verb = active ? 'reativar' : 'inativar';
+  if (!confirm(`Confirma ${verb} este usuário?`)) return;
+  await manageUser({ action: active ? 'activate' : 'deactivate', id: userId }, active ? 'Usuário reativado.' : 'Usuário inativado.');
+}
+
+async function deleteUser(userId, email) {
+  if (!confirm(`Excluir permanentemente a conta ${email}? Esta ação não pode ser desfeita.`)) return;
+  await manageUser({ action: 'delete', id: userId }, 'Usuário excluído.');
+}
+
+async function sendUserPasswordReset(email) {
+  if (!confirm(`Enviar para ${email} um link para definir ou redefinir a senha?`)) return;
+  await manageUser({ action: 'send_access', email }, 'Link para definir ou redefinir a senha enviado.');
+}
+
+async function loadPendingUsers() {
+  if (!CURRENT_IS_ADMIN) return;
+  const list = document.getElementById('pending-users-list');
+  const empty = document.getElementById('pending-users-empty');
+  const alert = document.getElementById('pending-users-alert');
+  const alertText = document.getElementById('pending-users-alert-text');
+  const { data, error } = await appApiClient
+    .from('profiles')
+    .select('id, email, full_name')
+    .eq('approved', false)
+    .eq('active', true)
+    .order('email');
+
+  if (error) {
+    console.error('Erro ao carregar cadastros pendentes:', error);
+    showToast('Erro ao verificar cadastros pendentes');
+    return;
+  }
+
+  const pending = data || [];
+  alert.classList.toggle('hidden', pending.length === 0);
+  empty.classList.toggle('hidden', pending.length > 0);
+  alertText.textContent = pending.length === 1
+    ? 'Há 1 cadastro aguardando aprovação.'
+    : `Há ${pending.length} cadastros aguardando aprovação.`;
+  list.innerHTML = pending.map(user => `
+    <li class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-3">
+      <div class="min-w-0">
+        <p class="text-sm font-medium text-slate-800">${escapeHtml(user.full_name || 'Sem nome')}</p>
+        <p class="text-xs text-slate-500">${escapeHtml(user.email || '')}</p>
+      </div>
+      <button type="button" onclick="approveUser(${inlineJsArgument(user.id)})" class="shrink-0 rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-600">Aprovar</button>
+    </li>
+  `).join('');
+}
+
+async function approveUser(userId) {
+  if (!CURRENT_IS_ADMIN) return showToast('Aprovação disponível somente para administradores');
+  const { data, error } = await appApiClient
+    .from('profiles')
+    .update({ approved: true })
+    .eq('id', userId)
+    .eq('approved', false)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao aprovar cadastro:', error);
+    return showToast('Erro ao aprovar cadastro: ' + error.message);
+  }
+  if (!data) return showToast('Cadastro não encontrado ou sem permissão para aprovar.');
+  showToast('Cadastro aprovado. O usuário já pode entrar.');
+  await loadPendingUsers();
+}
+
+function renderUnitOptions(selectedValues = []) {
+  const container = document.getElementById('proj-unidades-list');
+  const options = Array.from(new Set([...UNITS, ...selectedValues]));
+  const selected = new Set(selectedValues);
+  container.innerHTML = options.map(unit => `
+    <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+      <input type="checkbox" name="project-units" value="${escapeHtml(unit)}" class="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" ${selected.has(unit) ? 'checked' : ''} onchange="handleUnitSelection(event)">
+      <span>${escapeHtml(unit)}</span>
+    </label>
+  `).join('');
+}
+
+function selectedUnitNames() {
+  return Array.from(document.querySelectorAll('#proj-unidades-list input[name="project-units"]:checked'))
+    .map(input => input.value);
+}
+
+function handleUnitSelection(event) {
+  if (event.target.value !== 'TODAS' && event.target.checked) {
+    const allUnits = document.querySelector('#proj-unidades-list input[name="project-units"][value="TODAS"]');
+    if (allUnits) allUnits.checked = false;
+  } else if (event.target.value === 'TODAS' && event.target.checked) {
+    document.querySelectorAll('#proj-unidades-list input[name="project-units"]').forEach(input => {
+      if (input.value !== 'TODAS') input.checked = false;
+    });
+  }
+}
+
+function renderUnitList() {
+  const list = document.getElementById('unit-list');
+  list.innerHTML = UNITS.map(unit => `
+    <li class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+      <span class="text-slate-700">${escapeHtml(unit)}</span>
+      <button type="button" onclick="editUnit(${inlineJsArgument(unit)})" class="px-2 py-1 text-brand-700 hover:bg-brand-50 rounded" aria-label="Editar ${escapeHtml(unit)}">Editar</button>
+    </li>
+  `).join('');
+}
+
+function editUnit(name) {
+  document.getElementById('unit-name').value = name;
+  document.getElementById('unit-original-name').value = name;
+  document.getElementById('unit-submit').textContent = 'Salvar unidade';
+  document.getElementById('unit-cancel').classList.remove('hidden');
+  document.getElementById('unit-name').focus();
+}
+
+function cancelUnitEdit() {
+  document.getElementById('unit-name').value = '';
+  document.getElementById('unit-original-name').value = '';
+  document.getElementById('unit-submit').textContent = 'Adicionar unidade';
+  document.getElementById('unit-cancel').classList.add('hidden');
+}
+
+async function saveUnit(event) {
+  event.preventDefault();
+  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem gerenciar unidades');
+  const name = document.getElementById('unit-name').value.trim().toUpperCase();
+  const originalName = document.getElementById('unit-original-name').value;
+  if (!name) return;
+  if (UNITS.some(unit => unit.toLowerCase() === name.toLowerCase() && unit !== originalName)) {
+    return showToast('Essa unidade já está cadastrada');
+  }
+
+  try {
+    if (originalName) {
+      const { data, error } = await appApiClient.rpc('rename_unit', {
+        p_old_name: originalName,
+        p_new_name: name
+      });
+      if (error) throw error;
+      if (!data) throw new Error('Unidade não encontrada ou sem permissão de edição.');
+      UNITS = UNITS.map(unit => unit === originalName ? name : unit);
+      DATA.projects.forEach(project => {
+        const projectUnits = (project.unidades || '').split(/[;,/]/).map(unit => unit.trim());
+        if (projectUnits.includes(originalName)) {
+          project.unidades = projectUnits.map(unit => unit === originalName ? name : unit).filter(Boolean).join(', ');
+        }
+      });
+    } else {
+      const { error } = await appApiClient.from('units').insert({ name });
+      if (error) throw error;
+      UNITS.push(name);
+    }
+    UNITS.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    cancelUnitEdit();
+    renderUnitList();
+    renderUnitOptions(selectedUnitNames().map(unit => unit === originalName ? name : unit));
+    showToast(originalName ? 'Unidade atualizada' : 'Unidade adicionada');
+  } catch (error) {
+    console.error('Erro ao salvar unidade:', error);
+    showToast('Erro ao salvar unidade: ' + error.message);
+  }
+}
+
+// Adicionar listener ao carregar a página
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
+  document.getElementById('password-form').addEventListener('submit', saveOwnPassword);
+  document.getElementById('user-create-form').addEventListener('submit', createManagedUser);
+  document.getElementById('user-edit-form').addEventListener('submit', saveManagedUser);
+  appApiClient?.auth.onAuthStateChange(event => {
+    if (event === 'PASSWORD_RECOVERY') openPasswordModal(true);
+  });
+  document.getElementById('proj-tipo').addEventListener('change', updateGeneratedProjectId);
+  checkUserSession();
+});
+
+// ========== PROJECTS RENDERING ==========
+function renderDashboard() {
+  const projects = DATA.projects;
+  const total = projects.length;
+  const concluidos = projects.filter(p => p.situacao === 'CONCLUÍDO').length;
+  const noPrazo = projects.filter(p => p.situacao === 'NO PRAZO').length;
+  const atencao = projects.filter(p => p.situacao === 'ATENÇÃO').length;
+  const atrasados = projects.filter(p => p.situacao === 'ATRASADO').length;
+  const pendente = projects.filter(p => p.situacao === 'PENDENTE CADASTRO').length;
+  const mediaPct = total ? projects.reduce((s,p) => s + (p.pct||0), 0) / total : 0;
+
+  const kpis = [
+    { label:'Total', value:total, color:'text-slate-800', bg:'bg-white' },
+    { label:'Concluídos', value:concluidos, color:'text-emerald-600', bg:'bg-emerald-50' },
+    { label:'No Prazo', value:noPrazo, color:'text-brand-600', bg:'bg-brand-50' },
+    { label:'Atenção', value:atencao, color:'text-amber-600', bg:'bg-amber-50' },
+    { label:'Pend. Cadastro', value:pendente, color:'text-slate-500', bg:'bg-slate-50' },
+    { label:'% Médio', value:formatPct(mediaPct), color:'text-violet-600', bg:'bg-violet-50' },
+  ];
+  document.getElementById('kpi-cards').innerHTML = kpis.map(k =>
+    '<div class="' + k.bg + ' rounded-2xl p-4 border border-slate-100 shadow-sm"><p class="text-xs font-medium text-slate-500 mb-1">' + k.label + '</p><p class="text-2xl font-bold ' + k.color + '">' + k.value + '</p></div>'
+  ).join('');
+
+  const situacoes = [
+    { label:'No Prazo', count:noPrazo, color:'bg-emerald-500' },
+    { label:'Atenção', count:atencao, color:'bg-amber-500' },
+    { label:'Concluído', count:concluidos, color:'bg-blue-500' },
+    { label:'Pendente', count:pendente, color:'bg-slate-400' },
+    { label:'Atrasado', count:atrasados, color:'bg-red-500' },
+  ];
+  document.getElementById('chart-situacao').innerHTML = situacoes.map(s => {
+    const pct = total ? (s.count/total*100) : 0;
+    return '<div><div class="flex justify-between text-sm mb-1"><span class="text-slate-600">' + s.label + '</span><span class="font-medium text-slate-800">' + s.count + '</span></div><div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + s.color + ' progress-bar rounded-full" style="width:' + pct + '%"></div></div></div>';
+  }).join('');
+
+  const frentes = ['Projetos','Infraestrutura','Treinamentos','Desafios','Outros'];
+  document.getElementById('chart-frente').innerHTML = frentes.map(f => {
+    const items = projects.filter(p => projectType(p) === f);
+    const avg = items.length ? items.reduce((s,p)=>s+(p.pct||0),0)/items.length : 0;
+    return '<div><div class="flex justify-between text-sm mb-1"><span class="text-slate-600">' + f + ' <span class="text-slate-400">(' + items.length + ')</span></span><span class="font-medium">' + formatPct(avg) + '</span></div><div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(avg) + ' progress-bar rounded-full" style="width:' + (avg*100) + '%"></div></div></div>';
+  }).join('');
+
+  const exec = projects.filter(p => ['Em andamento','Em validação','Aguardando terceiro'].includes(p.status));
+  document.getElementById('em-execucao').innerHTML = exec.length ? exec.map(p =>
+    '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="w-full text-left p-3 rounded-xl hover:bg-slate-50 border border-slate-100 transition"><div class="flex items-center justify-between gap-2"><span class="font-mono text-xs text-brand-600">' + escapeHtml(p.id) + '</span>' + badge(statusBadge(p.status), p.status || '—') + '</div><p class="text-sm text-slate-700 mt-1 line-clamp-1">' + escapeHtml(p.nome) + '</p><div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div></button>'
+  ).join('') : '<p class="text-sm text-slate-400">Nenhum projeto em execução no momento.</p>';
+
+  const alertas = projects.filter(p => p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO' || (p.dias_restantes !== null && p.dias_restantes <= 5 && p.situacao !== 'CONCLUÍDO'));
+  document.getElementById('alertas').innerHTML = alertas.length ? alertas.map(p =>
+    '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="text-left p-3 rounded-xl border ' + (p.situacao==='ATENÇÃO'|| (p.dias_restantes!==null && p.dias_restantes<=3) ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-slate-50') + ' hover:shadow-sm transition"><div class="flex items-center gap-2 mb-1"><span class="font-mono text-xs font-semibold text-brand-700">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div><p class="text-sm text-slate-700 line-clamp-1">' + escapeHtml(p.nome) + '</p><p class="text-xs text-slate-500 mt-1">Fim: ' + escapeHtml(formatDate(p.fim)) + ' · ' + (p.dias_restantes !== null ? escapeHtml(p.dias_restantes) + ' dias restantes' : 'Sem data') + '</p></button>'
+  ).join('') : '<p class="text-sm text-slate-400 col-span-2">Nenhum alerta no momento. Tudo sob controle!</p>';
+}
+
+function renderProjectCard(p) {
+  const completedCardStyle = p.situacao === 'CONCLUÍDO'
+    ? 'bg-emerald-50/60 border-emerald-100 hover:border-emerald-200'
+    : 'bg-white border-slate-100 hover:border-brand-200';
+  const pendingTasks = DATA.history.reduce((count, update) => {
+    if (update.projeto_id !== p.id || !Array.isArray(update.tarefas)) return count;
+    return count + update.tarefas.filter(task => !task.concluida).length;
+  }, 0);
+  const pendingTasksIndicator = pendingTasks
+    ? '<div class="mb-3 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</div>'
+    : '';
+
+  return '<button type="button" onclick="openModal(' + inlineJsArgument(p.id) + ')" class="card-hover text-left rounded-2xl border shadow-sm p-5 ' + completedCardStyle + '">' +
+  '<div class="flex items-start justify-between gap-2 mb-2"><span class="font-mono text-xs font-semibold text-brand-600 bg-brand-50 px-2 py-0.5 rounded">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div>' +
+  '<h3 class="font-semibold text-slate-800 text-sm leading-snug mb-2 line-clamp-2">' + escapeHtml(p.nome) + '</h3>' +
+  '<div class="flex flex-wrap gap-1.5 mb-3">' + badge('bg-sky-100 text-sky-800', projectType(p)) + ' ' + badge(prioridadeBadge(p.prioridade), p.prioridade || '—') + ' ' + badge(statusBadge(p.status), p.status || '—') + '</div>' +
+  pendingTasksIndicator +
+  '<div class="space-y-1 text-xs text-slate-500 mb-3"><p><span class="font-medium text-slate-600">Resp:</span> ' + escapeHtml(p.responsavel||'—') + '</p><p><span class="font-medium text-slate-600">Unidades:</span> ' + escapeHtml(p.unidades||'—') + '</p><p>' + escapeHtml(formatDate(p.inicio)) + ' → ' + escapeHtml(formatDate(p.fim)) + (p.dias_restantes!==null ? ' · <span class="' + (p.dias_restantes<=3?'text-amber-600 font-medium':'') + '">' + escapeHtml(p.dias_restantes) + 'd</span>' : '') + '</p></div>' +
+  '<div class="flex items-center gap-2"><div class="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' progress-bar rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div><span class="text-xs font-semibold text-slate-600 w-10 text-right">' + formatPct(p.pct) + '</span></div></button>';
+}
+
+function completedProjectsDeck(count) {
+  const action = completedProjectsExpanded ? 'Clique para recolher' : 'Clique para visualizar';
+  const label = completedProjectsExpanded ? 'Recolher' : 'Mostrar';
+  return '<button type="button" id="completed-project-deck" aria-expanded="' + completedProjectsExpanded + '" aria-label="' + label + ' ' + count + (count === 1 ? ' projeto concluído' : ' projetos concluídos') + '" onclick="toggleCompletedProjects()" class="completed-project-deck relative isolate w-full min-h-[220px] overflow-visible rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2">' +
+    '<div class="flex items-center justify-between"><span class="grid h-9 w-9 place-items-center rounded-xl bg-emerald-100 text-lg text-emerald-700" aria-hidden="true">✓</span><span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">' + count + (count === 1 ? ' projeto' : ' projetos') + '</span></div>' +
+    '<h3 class="mt-5 mb-1 font-semibold text-slate-800">Projetos concluídos</h3>' +
+    '<p class="text-xs text-slate-500">Agrupados para manter a lista mais enxuta.</p>' +
+    '<span class="mt-6 flex items-center justify-between text-xs font-semibold text-emerald-700"><span>' + action + '</span><span aria-hidden="true">' + (completedProjectsExpanded ? '↑' : '↓') + '</span></span></button>';
+}
+
+function renderProjects(list, groupCompleted = false) {
+  const container = document.getElementById('project-list');
+  if (!list.length) {
+    container.innerHTML = '<div class="col-span-full text-center py-12 text-slate-400">Nenhum projeto encontrado.</div>';
+    return;
+  }
+  const completed = groupCompleted ? list.filter(project => project.situacao === 'CONCLUÍDO') : [];
+  if (!groupCompleted) {
+    container.innerHTML = list.map(renderProjectCard).join('');
+    return;
+  }
+
+  const active = list.filter(project => project.situacao !== 'CONCLUÍDO');
+  container.innerHTML = completedProjectsDeck(completed.length) +
+    (completedProjectsExpanded ? completed.map(renderProjectCard).join('') : '') +
+    active.map(renderProjectCard).join('');
+}
+
+function toggleCompletedProjects() {
+  completedProjectsExpanded = !completedProjectsExpanded;
+  filterProjects();
+}
+
+function filterProjects() {
+  const q = (document.getElementById('search').value||'').toLowerCase();
+  const sit = document.getElementById('filter-situacao').value;
+  if (sit === 'CONCLUÍDO') completedProjectsExpanded = false;
+  const pri = document.getElementById('filter-prioridade').value;
+  const fre = document.getElementById('filter-frente').value;
+  let list = DATA.projects.filter(p => {
+    if (sit && p.situacao !== sit) return false;
+    if (pri && p.prioridade !== pri) return false;
+    if (fre && projectType(p) !== fre) return false;
+    if (q) {
+      const hay = (p.id + ' ' + p.nome + ' ' + p.responsavel + ' ' + p.escopo).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const completedCount = list.filter(project => project.situacao === 'CONCLUÍDO').length;
+  const groupingCompleted = !sit && completedCount > 0;
+  const groupedText = groupingCompleted && !completedProjectsExpanded
+    ? ' · ' + completedCount + (completedCount === 1 ? ' concluído agrupado' : ' concluídos agrupados')
+    : '';
+  document.getElementById('filter-count').textContent = 'Mostrando ' + list.length + ' de ' + DATA.projects.length + ' projetos' + groupedText;
+  renderProjects(list, groupingCompleted);
+}
+
+function openModal(id) {
+  currentProjectId = id;
+  const p = DATA.projects.find(x => x.id === id);
+  if (!p) return;
+  projectVersionAtOpen = p.updated_at; // Guarda a versão para concorrência
+  const hist = DATA.history.filter(h => h.projeto_id === id).sort((a,b) => (b.data_evento || b.data || '').localeCompare(a.data_evento || a.data || ''));
+
+  document.getElementById('modal-id').textContent = p.id;
+  document.getElementById('modal-nome').textContent = p.nome;
+  document.getElementById('modal-edit-project').classList.toggle('hidden', !CURRENT_IS_ADMIN);
+  document.getElementById('modal-edit-project').classList.toggle('flex', CURRENT_IS_ADMIN);
+  document.getElementById('modal-delete-project').classList.toggle('hidden', !CURRENT_IS_ADMIN);
+  document.getElementById('modal-delete-project').classList.toggle('flex', CURRENT_IS_ADMIN);
+  const sitEl = document.getElementById('modal-situacao');
+  sitEl.innerHTML = badge(situacaoBadge(p.situacao), p.situacao);
+
+  let histHtml = '';
+  if (hist.length) {
+// ...existing code...
+    hist.forEach(h => {
+      const border = h.status_apos === 'Concluído' ? 'border-emerald-500' : 'border-brand-400';
+      const dot = h.status_apos === 'Concluído' ? 'bg-emerald-500' : 'bg-brand-400';
+      const tasks = Array.isArray(h.tarefas) ? h.tarefas : [];
+      const completedTasks = tasks.filter(task => task.concluida).length;
+      const tasksHtml = tasks.length
+        ? `<div class="mt-2 border-t border-slate-200 pt-2"><p class="text-xs font-medium text-slate-500 mb-1">Tarefas (${completedTasks}/${tasks.length})</p><ul class="space-y-1">${tasks.map(task => `<li class="flex items-start gap-2 text-xs ${task.concluida ? 'text-slate-400 line-through' : 'text-slate-600'}"><span class="shrink-0">${task.concluida ? '✓' : '○'}</span><span>${escapeHtml(task.texto)}</span></li>`).join('')}</ul></div>`
+        : '';
+      histHtml += `
+        <div class="relative pl-8 group">
+          <div class="absolute left-0 top-1.5 w-6 h-6 rounded-full bg-white border-2 ${border} flex items-center justify-center">
+            <div class="w-2 h-2 rounded-full ${dot}"></div>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-3 relative">
+            <button onclick="openUpdateForm(${inlineJsArgument(h.id)})" class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 5.232z"/></svg>
+            </button>
+            <div class="flex flex-wrap items-center gap-2 mb-1">
+              <span class="text-xs font-medium text-slate-500">${escapeHtml(formatDate(h.data_evento || h.data))}</span>
+              <span class="text-xs text-slate-400">·</span>
+              <span class="text-xs font-medium text-slate-700">${escapeHtml(h.autor || 'Sistema')}</span>
+              ${badge(statusBadge(h.status_apos), h.status_apos || '—')}
+              ${h.relacao ? `<span class="text-xs text-slate-400">${escapeHtml(h.relacao)}</span>` : ''}
+            </div>
+            <p class="text-sm text-slate-700">${escapeHtml(h.descricao || h.atualizacao || '')}</p>
+            ${h.proxima_acao ? `<p class="text-xs text-brand-600 mt-1.5"><span class="font-medium">Próxima:</span> ${escapeHtml(h.proxima_acao)}</p>` : ''}
+            ${tasksHtml}
+          </div>
+        </div>`;
+    });
+// ...existing code...
+
+    histHtml += '</div>';
+  } else {
+    histHtml = '<p class="text-sm text-slate-400">Nenhuma atualização registrada ainda. Clique em "Nova Atualização" para começar.</p>';
+  }
+
+  document.getElementById('modal-body').innerHTML =
+    '<div class="grid grid-cols-2 gap-3">' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Prioridade</p>' + badge(prioridadeBadge(p.prioridade), p.prioridade||'—') + '</div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Tipo</p>' + badge('bg-sky-100 text-sky-800', projectType(p)) + '</div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Status Atual</p>' + badge(statusBadge(p.status), p.status||'—') + '</div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Responsável</p><p class="text-sm font-medium text-slate-800">' + escapeHtml(p.responsavel||'—') + '</p></div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Unidades</p><p class="text-sm font-medium text-slate-800">' + escapeHtml(p.unidades||'—') + '</p></div></div>' +
+    '<div><p class="text-xs font-medium text-slate-500 mb-1">Progresso</p><div class="flex items-center gap-3"><div class="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full progress-bar" style="width:' + ((p.pct||0)*100) + '%"></div></div><span class="text-lg font-bold text-slate-800">' + formatPct(p.pct) + '</span></div></div>' +
+    '<div class="grid grid-cols-3 gap-3 text-center"><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Início</p><p class="text-sm font-semibold">' + escapeHtml(formatDate(p.inicio)) + '</p></div><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Fim</p><p class="text-sm font-semibold">' + escapeHtml(formatDate(p.fim)) + '</p></div><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Restantes</p><p class="text-sm font-semibold ' + (p.dias_restantes!==null && p.dias_restantes<=3 ? 'text-amber-600':'') + '">' + (p.dias_restantes!==null ? escapeHtml(p.dias_restantes)+'d':'—') + '</p></div></div>' +
+    (p.escopo ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Escopo / Descrição</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.escopo) + '</p></div>' : '') +
+    (p.beneficios ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Benefícios</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.beneficios) + '</p></div>' : '') +
+    '<div><p class="text-xs font-medium text-slate-500 mb-3">Histórico de Atualizações (' + hist.length + ')</p>' + histHtml + '</div>';
+
+  document.getElementById('modal').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.add('hidden');
+  document.body.style.overflow = '';
+  currentProjectId = null;
+}
+
+function openUpdateForm(historyId = null) {
+  if (!currentProjectId) return;
+  const p = DATA.projects.find(x => x.id === currentProjectId);
+  updateTasks = [];
+  document.getElementById('upd-projeto-id').value = currentProjectId;
+  document.getElementById('upd-projeto-nome').textContent = p.id + ' · ' + p.nome;
+
+  if (historyId) {
+    const h = DATA.history.find(x => x.id === historyId);
+    if (h) {
+      document.getElementById('form-update').querySelector('h3').textContent = 'Editar Atualização';
+      document.getElementById('upd-history-id').value = h.id;
+      document.getElementById('upd-data').value = h.data_evento || h.data || '';
+      document.getElementById('upd-autor').value = h.autor;
+      document.getElementById('upd-texto').value = h.descricao || h.atualizacao || '';
+      document.getElementById('upd-proxima').value = h.proxima_acao || '';
+      document.getElementById('upd-status').value = h.status_apos;
+      document.getElementById('upd-continuacao').checked = !!h.relacao;
+      updateTasks = normalizeUpdateTasks(h.tarefas);
+    }
+  } else {
+    document.getElementById('form-update').querySelector('h3').textContent = 'Nova Atualização';
+    document.getElementById('upd-history-id').value = '';
+    document.getElementById('upd-data').value = todayISO();
+    const latestAuthoredUpdate = DATA.history
+      .filter(item => item.autor)
+      .sort((a, b) => String(b.created_at || b.data_evento || '').localeCompare(String(a.created_at || a.data_evento || '')))[0];
+    document.getElementById('upd-autor').value = latestAuthoredUpdate?.autor || '';
+    document.getElementById('upd-texto').value = '';
+    document.getElementById('upd-proxima').value = '';
+    document.getElementById('upd-status').value = 'Em andamento';
+    document.getElementById('upd-continuacao').checked = false;
+  }
+  document.getElementById('upd-task-input').value = '';
+  renderUpdateTasks();
+  document.getElementById('form-update').classList.remove('hidden');
+}
+
+function normalizeUpdateTasks(tasks) {
+  if (!Array.isArray(tasks)) return [];
+  return tasks
+    .filter(task => task && typeof task.texto === 'string' && task.texto.trim())
+    .map((task, index) => ({
+      id: String(task.id || `legacy-${index}`),
+      texto: task.texto.trim(),
+      concluida: Boolean(task.concluida)
+    }));
+}
+
+function renderUpdateTasks() {
+  const completed = updateTasks.filter(task => task.concluida).length;
+  document.getElementById('upd-task-count').textContent = `${completed} de ${updateTasks.length}`;
+  const list = document.getElementById('upd-task-list');
+  if (!updateTasks.length) {
+    list.innerHTML = '<p class="text-xs text-slate-400 py-2 text-center">Nenhuma tarefa adicionada.</p>';
+    return;
+  }
+
+  list.innerHTML = updateTasks.map((task, index) => `
+    <div class="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+      <input type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500" ${task.concluida ? 'checked' : ''} onchange="toggleUpdateTask(${index}, this.checked)" aria-label="Marcar tarefa como ${task.concluida ? 'pendente' : 'concluída'}">
+      <span class="min-w-0 flex-1 break-words text-sm ${task.concluida ? 'text-slate-400 line-through' : 'text-slate-700'}">${escapeHtml(task.texto)}</span>
+      <button type="button" onclick="removeUpdateTask(${index})" class="shrink-0 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Remover tarefa: ${escapeHtml(task.texto)}" title="Remover tarefa">
+        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v3M4 7h16"/></svg>
+      </button>
+    </div>`).join('');
+}
+
+function addUpdateTask() {
+  const input = document.getElementById('upd-task-input');
+  const texto = input.value.trim();
+  if (!texto) {
+    input.focus();
+    return;
+  }
+  const id = window.crypto?.randomUUID ? window.crypto.randomUUID() : `task-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  updateTasks.push({ id, texto, concluida: false });
+  input.value = '';
+  renderUpdateTasks();
+  input.focus();
+}
+
+document.getElementById('upd-task-input').addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  addUpdateTask();
+});
+
+function toggleUpdateTask(index, concluida) {
+  if (!updateTasks[index]) return;
+  updateTasks[index].concluida = concluida;
+  renderUpdateTasks();
+}
+
+function removeUpdateTask(index) {
+  updateTasks.splice(index, 1);
+  renderUpdateTasks();
+}
+
+function closeUpdateForm() {
+  document.getElementById('form-update').classList.add('hidden');
+}
+
+async function saveUpdate(e) {
+  e.preventDefault();
+  const pid = document.getElementById('upd-projeto-id').value;
+  const hid = document.getElementById('upd-history-id').value;
+
+  const item = {
+    projeto_id: pid,
+    data_evento: document.getElementById('upd-data').value,
+    autor: document.getElementById('upd-autor').value.trim(),
+    descricao: document.getElementById('upd-texto').value.trim(),
+    proxima_acao: document.getElementById('upd-proxima').value.trim(),
+    status_apos: document.getElementById('upd-status').value,
+    relacao: document.getElementById('upd-continuacao').checked ? '↳ Continuação' : '',
+    tarefas: updateTasks.map(task => ({
+      id: task.id,
+      texto: task.texto,
+      concluida: task.concluida
+    }))
+  };
+
+  if (!item.autor || !item.descricao) return;
+
+  try {
+    if (hid) {
+      const { error } = await appApiClient.from('history').update(item).eq('id', hid);
+      if (error) throw error;
+    } else {
+      const { error } = await appApiClient.from('history').insert([item]);
+      if (error) throw error;
+    }
+
+    showToast(hid ? 'Histórico atualizado' : 'Atualização salva com sucesso');
+
+    await loadData();
+    closeUpdateForm();
+    openModal(pid);
+    renderDashboard();
+    filterProjects();
+    if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
+  } catch (err) {
+    console.error(err);
+    alert('Erro ao salvar atualização: ' + err.message);
+  }
+}
+
+function projectResponsibleIds(projectId) {
+  return PROJECT_RESPONSIBLES
+    .filter(item => item.project_id === projectId)
+    .map(item => item.user_id);
+}
+
+function renderResponsibleOptions(selectedIds = [], disabled = !CURRENT_IS_ADMIN) {
+  const container = document.getElementById('proj-responsaveis-list');
+  if (!USERS.length) {
+    container.innerHTML = '<p class="col-span-full text-sm text-slate-400">Nenhum usuário cadastrado.</p>';
+    return;
+  }
+
+  const selected = new Set(selectedIds);
+  container.innerHTML = USERS.map(user => {
+    const label = user.full_name ? `${user.full_name} <${user.email}>` : user.email || user.id;
+    return `
+      <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+        <input type="checkbox" name="project-responsibles" value="${escapeHtml(user.id)}" class="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" ${selected.has(user.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+        <span>${escapeHtml(label)}</span>
+      </label>
+    `;
+  }).join('');
+}
+
+function selectedResponsibleIds() {
+  return Array.from(document.querySelectorAll('#proj-responsaveis-list input[name="project-responsibles"]:checked'))
+    .map(input => input.value);
+}
+
+async function saveProjectResponsibles(projectId, selectedIds) {
+  const { data: existing, error: selectError } = await appApiClient
+    .from('project_responsibles')
+    .select('user_id')
+    .eq('project_id', projectId);
+  if (selectError) throw selectError;
+
+  const existingIds = (existing || []).map(item => item.user_id);
+  const toAdd = selectedIds.filter(userId => !existingIds.includes(userId));
+  const toRemove = existingIds.filter(userId => !selectedIds.includes(userId));
+
+  if (toAdd.length) {
+    const { error } = await appApiClient.from('project_responsibles').insert(
+      toAdd.map(user_id => ({ project_id: projectId, user_id }))
+    );
+    if (error) throw error;
+  }
+
+  if (toRemove.length) {
+    const { error } = await appApiClient
+      .from('project_responsibles')
+      .delete()
+      .eq('project_id', projectId)
+      .in('user_id', toRemove);
+    if (error) throw error;
+  }
+}
+
+function openNewProjectModal() {
+  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem criar projetos');
+  document.getElementById('form-project-title').textContent = 'Novo Projeto';
+  document.getElementById('proj-mode').value = 'new';
+  document.getElementById('proj-nome').value = '';
+  document.getElementById('proj-tipo').value = 'Projetos';
+  updateGeneratedProjectId();
+  document.getElementById('proj-escopo').value = '';
+  renderUnitOptions([]);
+  renderResponsibleOptions([]);
+  document.getElementById('proj-beneficios').value = '';
+  document.getElementById('proj-inicio').value = '';
+  document.getElementById('proj-fim').value = '';
+  document.getElementById('proj-prioridade').value = 'Média';
+  document.getElementById('proj-status').value = 'Não iniciado';
+  document.getElementById('proj-submit-btn').textContent = 'Criar Projeto';
+  document.getElementById('form-project').classList.remove('hidden');
+}
+
+function openEditProject() {
+  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem editar projetos');
+  if (!currentProjectId) return;
+  const p = DATA.projects.find(x => x.id === currentProjectId);
+  if (!p) return;
+  document.getElementById('form-project-title').textContent = 'Editar Projeto';
+  document.getElementById('proj-mode').value = 'edit';
+  document.getElementById('proj-id').value = p.id;
+  document.getElementById('proj-id').readOnly = true;
+  document.getElementById('proj-nome').value = p.nome || '';
+  document.getElementById('proj-tipo').value = projectType(p);
+  document.getElementById('proj-escopo').value = p.escopo || '';
+  renderUnitOptions((p.unidades || '').split(/[;,/]/).map(unit => unit.trim()).filter(Boolean));
+  renderResponsibleOptions(projectResponsibleIds(p.id), !CURRENT_IS_ADMIN);
+  document.getElementById('proj-beneficios').value = p.beneficios || '';
+  document.getElementById('proj-inicio').value = p.inicio || '';
+  document.getElementById('proj-fim').value = p.fim || '';
+  document.getElementById('proj-prioridade').value = p.prioridade || 'Média';
+  document.getElementById('proj-status').value = p.status || 'Não iniciado';
+  document.getElementById('proj-submit-btn').textContent = 'Salvar Alterações';
+  document.getElementById('form-project').classList.remove('hidden');
+}
+
+function closeProjectForm() {
+  document.getElementById('form-project').classList.add('hidden');
+}
+
+async function saveProject(e) {
+  e.preventDefault();
+  const mode = document.getElementById('proj-mode').value;
+  const id = mode === 'new'
+    ? nextProjectId(document.getElementById('proj-tipo').value)
+    : document.getElementById('proj-id').value.trim().toUpperCase();
+  document.getElementById('proj-id').value = id;
+  if (!id) return;
+  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem criar ou editar projetos');
+
+  const responsibleIds = selectedResponsibleIds();
+  if (!responsibleIds.length) return alert('Selecione ao menos um responsável cadastrado.');
+
+  if (mode === 'new' && DATA.projects.some(p => p.id === id)) {
+    alert('Já existe um projeto com este ID.');
+    return;
+  }
+
+  const payload = {
+    id,
+    nome: document.getElementById('proj-nome').value.trim(),
+    tipo: document.getElementById('proj-tipo').value,
+    escopo: document.getElementById('proj-escopo').value.trim(),
+    unidades: selectedUnitNames().join(', '),
+    beneficios: document.getElementById('proj-beneficios').value.trim(),
+    responsavel: USERS.filter(user => responsibleIds.includes(user.id)).map(user => user.full_name || user.email).join(', '),
+    prioridade: document.getElementById('proj-prioridade').value,
+    inicio: document.getElementById('proj-inicio').value || null,
+    fim: document.getElementById('proj-fim').value || null,
+    status: document.getElementById('proj-status').value,
+  };
+
+  try {
+    if (mode === 'new') {
+      const { error } = await appApiClient.from('projects').insert([payload]);
+      if (error) throw error;
+      showToast('Projeto criado com sucesso');
+    } else {
+      let updateQuery = appApiClient
+        .from('projects')
+        .update({ ...payload, expected_updated_at: projectVersionAtOpen })
+        .eq('id', id);
+      updateQuery = projectVersionAtOpen == null
+        ? updateQuery.is('updated_at', null)
+        : updateQuery.eq('updated_at', projectVersionAtOpen);
+      const { data, error } = await updateQuery.select('id').maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        const { data: currentProject, error: lookupError } = await appApiClient
+          .from('projects')
+          .select('updated_at')
+          .eq('id', id)
+          .maybeSingle();
+        if (lookupError) throw lookupError;
+        if (!currentProject) {
+          throw new Error('Projeto não encontrado ou sem permissão de leitura. Verifique as políticas RLS de projects.');
+        }
+        if (currentProject.updated_at !== projectVersionAtOpen) {
+          throw new Error('Este projeto foi alterado desde que você o abriu. Reabra o projeto e tente novamente.');
+        }
+        throw new Error('A API não atualizou o projeto. Verifique se sua conta tem permissão de administrador.');
+      }
+      showToast('Projeto atualizado');
+    }
+
+    if (CURRENT_IS_ADMIN) await saveProjectResponsibles(id, responsibleIds);
+
+    await loadData();
+    closeProjectForm();
+    if (mode === 'edit' && currentProjectId === id) openModal(id);
+    else if (mode === 'new') openModal(id);
+    renderDashboard();
+    filterProjects();
+    if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
+  } catch (err) {
+    console.error(err);
+    alert('Erro ao salvar projeto: ' + err.message);
+  }
+}
+
+async function deleteProject() {
+  if (!CURRENT_IS_ADMIN || !currentProjectId) return showToast('Somente administradores podem excluir projetos');
+  const id = currentProjectId;
+  if (!confirm(`Excluir o projeto ${id} e todo o histórico associado?`)) return;
+
+  try {
+    const { data, error } = await appApiClient.from('projects').delete().eq('id', id).select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Projeto não excluído. Verifique se você é admin e se a política RLS de DELETE foi aplicada.');
+    DATA.projects = DATA.projects.filter(project => project.id !== id);
+    DATA.history = DATA.history.filter(item => item.projeto_id !== id);
+    PROJECT_RESPONSIBLES = PROJECT_RESPONSIBLES.filter(item => item.project_id !== id);
+    closeModal();
+    recalculateAll();
+    renderDashboard();
+    filterProjects();
+    if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
+    showToast('Projeto excluído');
+  } catch (error) {
+    console.error('Erro ao excluir projeto:', error);
+    alert('Erro ao excluir projeto: ' + error.message);
+  }
+}
+
+// ========== GANTT / CRONOGRAMA ==========
+function parseDate(s) {
+  if (!s) return null;
+  const d = new Date(s + 'T00:00:00');
+  return isNaN(d) ? null : d;
+}
+
+function daysBetween(a, b) {
+  return Math.round((b - a) / 86400000);
+}
+
+function ganttBarColor(p) {
+  if (p.situacao === 'CONCLUÍDO') return { fill: 'bg-emerald-500', track: 'bg-emerald-100' };
+  if (p.situacao === 'ATRASADO') return { fill: 'bg-red-400', track: 'bg-red-100' };
+  if (p.situacao === 'ATENÇÃO') return { fill: 'bg-amber-500', track: 'bg-amber-100' };
+  if (p.pct > 0) return { fill: 'bg-brand-500', track: 'bg-brand-100' };
+  return { fill: 'bg-slate-400', track: 'bg-slate-200' };
+}
+
+function renderGantt() {
+  const fre = document.getElementById('gantt-frente')?.value || '';
+  const sit = document.getElementById('gantt-situacao')?.value || '';
+  let list = DATA.projects.slice();
+  if (fre) list = list.filter(p => projectType(p) === fre);
+  if (sit) list = list.filter(p => p.situacao === sit);
+  list = list.slice().sort((a, b) => (a.inicio || '').localeCompare(b.inicio || '') || a.id.localeCompare(b.id));
+
+  const countEl = document.getElementById('gantt-count');
+  const withoutDates = list.filter(project => !project.inicio || !project.fim).length;
+  if (countEl) countEl.textContent = list.length + ' projeto(s)' + (withoutDates ? ' · ' + withoutDates + ' sem datas cadastradas' : ' com datas no cronograma');
+
+  const container = document.getElementById('gantt-container');
+  if (!container) return;
+
+  if (!list.length) {
+    container.innerHTML = '<div class="p-12 text-center text-slate-400 text-sm">Nenhum projeto para exibir.</div>';
+    return;
+  }
+
+  // Timeline range
+  let minD = null, maxD = null;
+  list.filter(p => p.inicio && p.fim).forEach(p => {
+    const i = parseDate(p.inicio), f = parseDate(p.fim);
+    if (i && (!minD || i < minD)) minD = i;
+    if (f && (!maxD || f > maxD)) maxD = f;
+  });
+  if (!minD || !maxD) {
+    minD = new Date();
+    minD.setHours(0, 0, 0, 0);
+    maxD = new Date(minD);
+    maxD.setDate(maxD.getDate() + 30);
+  }
+  // pad a bit
+  minD = new Date(minD); minD.setDate(minD.getDate() - 3);
+  maxD = new Date(maxD); maxD.setDate(maxD.getDate() + 7);
+  const totalDays = Math.max(daysBetween(minD, maxD), 1);
+
+  // Month headers
+  const months = [];
+  let cur = new Date(minD.getFullYear(), minD.getMonth(), 1);
+  const endMonth = new Date(maxD.getFullYear(), maxD.getMonth(), 1);
+  while (cur <= endMonth) {
+    const next = new Date(cur.getFullYear(), cur.getMonth() + 1, 1);
+    const startOff = Math.max(0, daysBetween(minD, cur));
+    const endOff = Math.min(totalDays, daysBetween(minD, next));
+    const width = endOff - startOff;
+    if (width > 0) {
+      const labels = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+      months.push({ label: labels[cur.getMonth()] + '/' + String(cur.getFullYear()).slice(2), left: startOff, width });
+    }
+    cur = next;
+  }
+
+  // Today marker
+  const today = new Date(); today.setHours(0,0,0,0);
+  const todayOff = daysBetween(minD, today);
+  const showToday = todayOff >= 0 && todayOff <= totalDays;
+
+  // Day width in px (responsive-ish)
+  const dayW = Math.max(4, Math.min(14, Math.floor(900 / totalDays)));
+  const chartW = totalDays * dayW;
+  const labelW = 200;
+
+  let html = '<div class="min-w-full" style="min-width:' + (labelW + chartW + 24) + 'px">';
+
+  // Header row - months
+  html += '<div class="flex border-b border-slate-200 sticky top-0 bg-white z-10">';
+  html += '<div class="shrink-0 border-r border-slate-100 px-3 py-2 text-xs font-medium text-slate-500" style="width:' + labelW + 'px">Projeto</div>';
+  html += '<div class="relative" style="width:' + chartW + 'px;height:36px">';
+  months.forEach(m => {
+    html += '<div class="absolute top-0 bottom-0 border-r border-slate-100 flex items-center justify-center text-xs font-medium text-slate-600" style="left:' + (m.left * dayW) + 'px;width:' + (m.width * dayW) + 'px">' + m.label + '</div>';
+  });
+  html += '</div></div>';
+
+  // Rows
+  list.forEach((p, idx) => {
+    const ini = parseDate(p.inicio);
+    const fim = parseDate(p.fim);
+    const hasDates = Boolean(ini && fim);
+    const startOff = hasDates ? daysBetween(minD, ini) : 0;
+    const dur = hasDates ? Math.max(daysBetween(ini, fim), 1) : 0;
+    const left = startOff * dayW;
+    const width = Math.max(dur * dayW, dayW);
+    const pct = Math.min(Math.max(p.pct || 0, 0), 1);
+    const colors = ganttBarColor(p);
+    const bg = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/80';
+
+    html += `<div class="flex border-b border-slate-100 ${bg} hover:bg-brand-50/40 transition cursor-pointer group" onclick="openModal(${inlineJsArgument(p.id)})">`;
+    // Label
+    html += '<div class="shrink-0 border-r border-slate-100 px-3 py-2.5 flex flex-col justify-center" style="width:' + labelW + 'px">';
+    html += '<div class="flex items-center gap-1.5"><span class="font-mono text-[10px] font-semibold text-brand-600">' + escapeHtml(p.id) + '</span>';
+    if (p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO') {
+      html += '<span class="w-1.5 h-1.5 rounded-full ' + (p.situacao === 'ATRASADO' ? 'bg-red-500' : 'bg-amber-500') + '"></span>';
+    }
+    html += '</div>';
+    html += '<p class="text-xs text-slate-700 line-clamp-1 leading-tight mt-0.5" title="' + escapeHtml(p.nome) + '">' + escapeHtml(p.nome) + '</p>';
+    html += '<p class="text-[10px] text-slate-400 mt-0.5">' + (hasDates ? formatDate(p.inicio) + ' → ' + formatDate(p.fim) : 'Sem datas cadastradas') + ' · ' + formatPct(p.pct) + '</p>';
+    html += '</div>';
+
+    // Chart cell
+    html += '<div class="relative py-2.5" style="width:' + chartW + 'px;height:56px">';
+    // Today line
+    if (showToday) {
+      html += '<div class="absolute top-0 bottom-0 w-0.5 bg-red-500/70 z-[5]" style="left:' + (todayOff * dayW) + 'px" title="Hoje"></div>';
+    }
+    // Track (full duration)
+    if (hasDates) {
+      html += '<div class="absolute top-1/2 -translate-y-1/2 h-5 rounded-md ' + colors.track + ' overflow-hidden" style="left:' + left + 'px;width:' + width + 'px">';
+      html += '<div class="h-full ' + colors.fill + ' rounded-md transition-all" style="width:' + (pct * 100) + '%"></div>';
+      html += '</div>';
+    } else {
+      html += '<span class="absolute top-1/2 -translate-y-1/2 text-xs text-slate-400" style="left:8px">Datas pendentes</span>';
+    }
+    html += '</div>';
+    // Hover tooltip-ish label on bar end
+    html += '</div></div>';
+  });
+
+  html += '</div>';
+  container.innerHTML = html;
+
+  // Scroll to today if possible
+  if (showToday && container) {
+    const scrollTo = Math.max(0, (todayOff * dayW) - 120);
+    setTimeout(() => { container.scrollLeft = scrollTo; }, 50);
+  }
+}
+
+function switchView(view) {
+  document.getElementById('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
+  document.getElementById('view-projects').classList.toggle('hidden', view !== 'projects');
+  const cronEl = document.getElementById('view-cronograma');
+  if (cronEl) cronEl.classList.toggle('hidden', view !== 'cronograma');
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    b.classList.remove('bg-brand-600','text-white');
+    b.classList.add('text-slate-300','hover:bg-slate-800');
+  });
+  const active = document.getElementById('nav-' + view);
+  if (active) { active.classList.add('bg-brand-600','text-white'); active.classList.remove('text-slate-300','hover:bg-slate-800'); }
+  document.getElementById('mnav-dashboard').classList.toggle('text-brand-600', view==='dashboard');
+  document.getElementById('mnav-dashboard').classList.toggle('text-slate-400', view!=='dashboard');
+  document.getElementById('mnav-projects').classList.toggle('text-brand-600', view==='projects');
+  document.getElementById('mnav-projects').classList.toggle('text-slate-400', view!=='projects');
+  const mCron = document.getElementById('mnav-cronograma');
+  if (mCron) {
+    mCron.classList.toggle('text-brand-600', view==='cronograma');
+    mCron.classList.toggle('text-slate-400', view!=='cronograma');
+  }
+  if (view === 'projects') filterProjects();
+  if (view === 'cronograma') renderGantt();
+}
+
+function init() {
+  recalculateAll();
+  renderDashboard();
+  filterProjects();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); closeUpdateForm(); closeProjectForm(); }
+});

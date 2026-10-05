@@ -1,0 +1,79 @@
+from datetime import date, datetime, timezone
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    role: Mapped[str] = mapped_column(String(20), default="user")
+    approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reset_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+    project_assignments: Mapped[list["ProjectResponsible"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(300))
+    tipo: Mapped[str] = mapped_column(String(80), default="Outros")
+    escopo: Mapped[str] = mapped_column(Text, default="")
+    unidades: Mapped[str] = mapped_column(Text, default="")
+    beneficios: Mapped[str] = mapped_column(Text, default="")
+    responsavel: Mapped[str] = mapped_column(Text, default="")
+    prioridade: Mapped[str] = mapped_column(String(40), default="Média")
+    inicio: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fim: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(80), default="Não iniciado")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    history: Mapped[list["History"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    responsibles: Mapped[list["ProjectResponsible"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+
+
+class History(Base):
+    __tablename__ = "history"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    projeto_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    data_evento: Mapped[date] = mapped_column(Date, default=date.today)
+    autor: Mapped[str] = mapped_column(String(200), default="")
+    descricao: Mapped[str] = mapped_column(Text, default="")
+    proxima_acao: Mapped[str] = mapped_column(Text, default="")
+    status_apos: Mapped[str] = mapped_column(String(80), default="Não iniciado")
+    relacao: Mapped[str] = mapped_column(String(100), default="")
+    tarefas: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+
+    project: Mapped[Project] = relationship(back_populates="history")
+
+
+class Unit(Base):
+    __tablename__ = "units"
+
+    name: Mapped[str] = mapped_column(String(120), primary_key=True)
+
+
+class ProjectResponsible(Base):
+    __tablename__ = "project_responsibles"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+    project: Mapped[Project] = relationship(back_populates="responsibles")
+    user: Mapped[User] = relationship(back_populates="project_assignments")

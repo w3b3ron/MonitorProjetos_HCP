@@ -1,0 +1,129 @@
+* { -webkit-tap-highlight-color: transparent; }
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .login-overlay {
+      overflow-y: auto;
+      background: #121321;
+      padding: 5.75rem 1rem 2rem;
+    }
+    .login-card {
+      position: relative;
+      width: min(100%, 34rem);
+      flex: 0 0 auto;
+      margin-top: 3.25rem;
+      padding: 9.25rem clamp(1.5rem, 6vw, 2.75rem) 2.25rem;
+      border: 1px solid rgb(255 255 255 / 0.72);
+      border-radius: 30px;
+      background: #fffef1;
+      box-shadow: 0 24px 70px rgb(0 0 0 / 0.24);
+    }
+    .login-brand {
+      position: absolute;
+      z-index: 1;
+      top: -6.15rem;
+      left: 50%;
+      width: min(13.5rem, calc(100vw - 3rem));
+      aspect-ratio: 1;
+      transform: translateX(-50%);
+    }
+    .login-logo {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(0 8px 10px rgb(12 20 42 / 0.14));
+    }
+    .login-content { transform: translateY(-0.5rem); }
+    .login-content #auth-title {
+      color: #171727;
+      font-size: 1.7rem;
+      line-height: 2rem;
+    }
+    .login-content #auth-subtitle {
+      font-size: 0.9375rem;
+      line-height: 1.375rem;
+    }
+    .login-card #auth-subtitle,
+    .login-card #auth-toggle-text,
+    .login-card > p { color: #777c89; }
+    .login-card label {
+      color: #41485a;
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+    .login-content #auth-toggle-text,
+    .login-content #auth-toggle-btn {
+      font-size: 0.9375rem;
+      line-height: 1.375rem;
+    }
+    .login-content > p {
+      font-size: 0.8125rem;
+      line-height: 1.25rem;
+    }
+    .login-card input {
+      border-color: #e8e5d8;
+      background: rgb(255 255 255 / 0.35);
+    }
+    .login-card input:focus {
+      border-color: #4588ce;
+      box-shadow: 0 0 0 3px rgb(69 136 206 / 0.16);
+    }
+    .login-card #auth-submit {
+      min-height: 3.5rem;
+      background: #151525;
+      box-shadow: 0 3px 5px rgb(16 19 34 / 0.2);
+      font-size: 1.0625rem;
+    }
+    .login-card #auth-submit:hover { background: #26263a; }
+    .login-card #auth-toggle-btn { color: #2473bd; }
+    @media (max-height: 800px) {
+      #login-overlay.login-overlay {
+        align-items: center;
+        justify-content: center;
+        padding: 2rem 1rem calc(1rem + env(safe-area-inset-bottom, 0));
+      }
+      #login-overlay .login-card {
+        margin-top: 2rem;
+        padding-top: 5.25rem;
+        padding-bottom: 1.25rem;
+      }
+      #login-overlay .login-brand {
+        top: -4rem;
+        width: min(10rem, calc(100vw - 3rem));
+      }
+      #login-overlay .login-content { transform: none; }
+    }
+    .card-hover { transition: all 0.2s ease; }
+    .card-hover:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.1); }
+    .completed-project-deck { isolation: isolate; }
+    .completed-project-deck::before,
+    .completed-project-deck::after {
+      position: absolute;
+      z-index: -1;
+      inset: 6px -3px -3px 6px;
+      border: 1px solid #a7f3d0;
+      border-radius: inherit;
+      background: #d1fae5;
+      content: "";
+      transform: rotate(3deg);
+      transition: transform 0.2s ease;
+    }
+    .completed-project-deck::after {
+      inset: 3px -1px -1px 3px;
+      background: #ecfdf5;
+      transform: rotate(-2deg);
+    }
+    .completed-project-deck:hover::before { transform: rotate(5deg); }
+    .completed-project-deck:hover::after { transform: rotate(-4deg); }
+    .progress-bar { transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1); }
+    .modal-enter { animation: modalIn 0.25s ease-out; }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.95) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.3s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0); }
+    input, select, textarea { font-size: 16px !important; }

@@ -1,0 +1,457 @@
+import hashlib
+import os
+import re
+import secrets
+import smtplib
+from datetime import date, datetime, timedelta, timezone
+from email.message import EmailMessage
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from .database import get_db
+from .models import History, Project, ProjectResponsible, Unit, User
+from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
+
+router = APIRouter()
+
+
+class SignupPayload(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class LoginPayload(BaseModel):
+    email: str
+    password: str
+
+
+class PasswordPayload(BaseModel):
+    password: str = Field(min_length=12, max_length=256)
+
+
+class ProjectPayload(BaseModel):
+    id: str
+    nome: str
+    tipo: str = "Outros"
+    escopo: str = ""
+    unidades: str = ""
+    beneficios: str = ""
+    responsavel: str = ""
+    prioridade: str = "Média"
+    inicio: date | None = None
+    fim: date | None = None
+    status: str = "Não iniciado"
+    responsible_ids: list[str] = Field(default_factory=list)
+    expected_updated_at: datetime | None = None
+
+
+class HistoryPayload(BaseModel):
+    projeto_id: str
+    data_evento: date
+    autor: str
+    descricao: str
+    proxima_acao: str = ""
+    status_apos: str = "Não iniciado"
+    relacao: str = ""
+    tarefas: list[dict] = Field(default_factory=list)
+
+
+class UnitPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class UserActionPayload(BaseModel):
+    action: str
+    id: str | None = None
+    email: str | None = None
+    full_name: str | None = None
+    role: str | None = None
+
+
+def user_dict(user: User) -> dict:
+    return {"id": user.id, "email": user.email, "full_name": user.full_name,
+            "role": user.role, "approved": user.approved, "active": user.active}
+
+
+def project_dict(project: Project) -> dict:
+    return {key: getattr(project, key) for key in (
+        "id", "nome", "tipo", "escopo", "unidades", "beneficios", "responsavel",
+        "prioridade", "inicio", "fim", "status", "created_at", "updated_at")}
+
+
+def history_dict(item: History) -> dict:
+    return {key: getattr(item, key) for key in (
+        "id", "projeto_id", "data_evento", "autor", "descricao", "proxima_acao",
+        "status_apos", "relacao", "tarefas")}
+
+
+def require_project_editor(db: Session, user: User, project_id: str) -> Project:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    if user.role != "admin" and db.get(ProjectResponsible, (project_id, user.id)) is None:
+        raise HTTPException(status_code=403, detail="Somente responsáveis ou administradores podem atualizar o projeto")
+    return project
+
+
+def ensure_another_admin(db: Session, user: User) -> None:
+    if user.role != "admin" or not user.active or not user.approved:
+        return
+    other_admin = db.scalar(select(User.id).where(
+        User.role == "admin", User.active.is_(True), User.approved.is_(True), User.id != user.id
+    ).limit(1))
+    if other_admin is None:
+        raise HTTPException(status_code=409, detail="Não é possível remover o último administrador ativo")
+
+
+def issue_reset_token(user: User) -> str:
+    token = secrets.token_urlsafe(32)
+    user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
+    user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    return token
+
+
+def send_password_email(email: str, token: str) -> None:
+    host = os.getenv("SMTP_HOST", "").strip()
+    public_url = os.getenv("APP_PUBLIC_URL", "").strip().rstrip("/")
+    if not host or not public_url:
+        raise HTTPException(status_code=503, detail="Configure SMTP_HOST e APP_PUBLIC_URL para envio de e-mail")
+    message = EmailMessage()
+    message["Subject"] = "Acesso ao Monitor de Projetos"
+    message["From"] = os.getenv("SMTP_FROM", os.getenv("SMTP_USER", ""))
+    message["To"] = email
+    message.set_content(f"Defina sua senha pelo link abaixo (expira em 30 minutos):\n\n{public_url}/?reset_token={token}\n")
+    host_port = int(os.getenv("SMTP_PORT", "587"))
+    if host_port == 465:
+        with smtplib.SMTP_SSL(host, host_port, timeout=15) as server:
+            if os.getenv("SMTP_USER"):
+                server.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
+            server.send_message(message)
+    else:
+        with smtplib.SMTP(host, host_port, timeout=15) as server:
+            server.starttls()
+            if os.getenv("SMTP_USER"):
+                server.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
+            server.send_message(message)
+
+
+@router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
+def signup(payload: SignupPayload, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=422, detail="Informe um e-mail válido")
+    if db.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="Este e-mail já está cadastrado")
+    db.add(User(id=str(uuid4()), email=email, full_name=email.split("@", 1)[0],
+                password_hash=hash_password(payload.password), role="user", approved=False, active=True))
+    db.commit()
+    return {"message": "Cadastro recebido. Aguarde a aprovação do administrador."}
+
+
+@router.post("/auth/login")
+def login(payload: LoginPayload, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
+    if not user.active:
+        raise HTTPException(status_code=403, detail="Esta conta está inativa. Solicite a reativação a um administrador.")
+    if not user.approved:
+        raise HTTPException(status_code=403, detail="Cadastro pendente de aprovação pelo administrador.")
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user_dict(user)}
+
+
+@router.get("/auth/me")
+def get_session(user: User = Depends(get_current_user)):
+    return user_dict(user)
+
+
+@router.post("/auth/password")
+def change_password(payload: PasswordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    user.password_hash = hash_password(payload.password)
+    db.commit()
+    return {"message": "Senha alterada com sucesso"}
+
+@router.get("/projects")
+def get_projects(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.id)).all()
+    result = []
+    for project in projects:
+        item = project_dict(project)
+        names = [assignment.user.full_name or assignment.user.email for assignment in project.responsibles]
+        if names:
+            item["responsavel"] = ", ".join(names)
+        result.append(item)
+    return result
+
+@router.get("/history")
+def get_history(project_id: str | None = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    query = select(History).order_by(History.data_evento.desc(), History.id.desc())
+    if project_id:
+        query = query.where(History.projeto_id == project_id)
+    return [history_dict(item) for item in db.scalars(query).all()]
+
+@router.get("/units")
+def get_units(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return [{"name": name} for name in db.scalars(select(Unit.name).order_by(Unit.name)).all()]
+
+
+@router.post("/auth/password-reset")
+def request_password_reset(payload: dict, db: Session = Depends(get_db)):
+    if not os.getenv("SMTP_HOST") or not os.getenv("APP_PUBLIC_URL"):
+        raise HTTPException(status_code=503, detail="O envio de e-mail ainda não está configurado")
+    email = str(payload.get("email", "")).strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user and user.active:
+        token = secrets.token_urlsafe(32)
+        user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
+        user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        db.commit()
+        send_password_email(user.email, token)
+    return {"message": "Se a conta estiver cadastrada, será enviado um link de redefinição."}
+
+
+@router.post("/auth/password-reset/confirm")
+def confirm_password_reset(payload: dict, db: Session = Depends(get_db)):
+    token = str(payload.get("token", ""))
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    user = db.scalar(select(User).where(User.reset_token_hash == token_hash))
+    now = datetime.now(timezone.utc)
+    if user is None or user.reset_token_expires_at is None or user.reset_token_expires_at < now:
+        raise HTTPException(status_code=400, detail="Link de redefinição inválido ou expirado")
+    password = str(payload.get("password", ""))
+    if len(password) < 12:
+        raise HTTPException(status_code=422, detail="A senha deve ter pelo menos 12 caracteres")
+    user.password_hash = hash_password(password)
+    user.reset_token_hash = None
+    user.reset_token_expires_at = None
+    db.commit()
+    return {"message": "Senha redefinida com sucesso"}
+
+
+@router.post("/projects", status_code=status.HTTP_201_CREATED)
+def create_project(payload: ProjectPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    if db.get(Project, payload.id):
+        raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
+    project = Project(**payload.model_dump(exclude={"expected_updated_at", "responsible_ids"}))
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project_dict(project)
+
+
+@router.put("/projects/{project_id}")
+def update_project(project_id: str, payload: ProjectPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    if project_id != payload.id:
+        raise HTTPException(status_code=422, detail="O ID informado não corresponde ao projeto")
+    expected = payload.expected_updated_at
+    current = project.updated_at
+    if expected and current:
+        if current.tzinfo is None and expected.tzinfo:
+            current = current.replace(tzinfo=timezone.utc)
+        elif expected.tzinfo is None and current.tzinfo:
+            expected = expected.replace(tzinfo=timezone.utc)
+        if current != expected:
+            raise HTTPException(status_code=409, detail="Este projeto foi alterado desde que você o abriu. Reabra e tente novamente.")
+    for key, value in payload.model_dump(exclude={"expected_updated_at", "responsible_ids"}).items():
+        setattr(project, key, value)
+    db.commit()
+    db.refresh(project)
+    return project_dict(project)
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    db.delete(project)
+    db.commit()
+    return {"id": project_id}
+
+
+@router.post("/history", status_code=status.HTTP_201_CREATED)
+def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project = require_project_editor(db, user, payload.projeto_id)
+    item = History(**payload.model_dump())
+    db.add(item)
+    project.status = payload.status_apos
+    db.commit()
+    db.refresh(item)
+    return history_dict(item)
+
+
+@router.put("/history/{history_id}")
+def update_history(history_id: int, payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = db.get(History, history_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Atualização não encontrada")
+    require_project_editor(db, user, item.projeto_id)
+    if item.projeto_id != payload.projeto_id:
+        raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
+    for key, value in payload.model_dump().items():
+        setattr(item, key, value)
+    project = db.get(Project, item.projeto_id)
+    project.status = payload.status_apos
+    db.commit()
+    db.refresh(item)
+    return history_dict(item)
+
+
+@router.get("/profiles")
+def get_profiles(id: str | None = None, approved: bool | None = None, active: bool | None = None,
+                 db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    query = select(User).order_by(User.email)
+    if id is not None:
+        query = query.where(User.id == id)
+    if approved is not None:
+        query = query.where(User.approved.is_(approved))
+    if active is not None:
+        query = query.where(User.active.is_(active))
+    return [user_dict(user) for user in db.scalars(query).all()]
+
+
+@router.patch("/profiles/{user_id}")
+def update_profile(user_id: str, payload: dict, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if "approved" in payload:
+        user.approved = bool(payload["approved"])
+    db.commit()
+    return user_dict(user)
+
+
+@router.get("/project-responsibles")
+def get_project_responsibles(project_id: str | None = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    query = select(ProjectResponsible)
+    if project_id:
+        query = query.where(ProjectResponsible.project_id == project_id)
+    return [{"project_id": row.project_id, "user_id": row.user_id} for row in db.scalars(query).all()]
+
+
+@router.post("/project-responsibles", status_code=status.HTTP_201_CREATED)
+def add_project_responsibles(payload: list[dict], db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    for row in payload:
+        project_id = str(row.get("project_id", ""))
+        user_id = str(row.get("user_id", ""))
+        if not db.get(Project, project_id) or not db.get(User, user_id):
+            raise HTTPException(status_code=422, detail="Projeto ou usuário inválido")
+        if db.get(ProjectResponsible, (project_id, user_id)) is None:
+            db.add(ProjectResponsible(project_id=project_id, user_id=user_id))
+    db.commit()
+    return payload
+
+
+@router.delete("/project-responsibles")
+def remove_project_responsibles(project_id: str, user_id: list[str], db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    rows = db.scalars(select(ProjectResponsible).where(
+        ProjectResponsible.project_id == project_id,
+        ProjectResponsible.user_id.in_(user_id),
+    )).all()
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    return {"removed": len(rows)}
+
+
+@router.post("/units", status_code=status.HTTP_201_CREATED)
+def create_unit(payload: UnitPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    name = payload.name.strip().upper()
+    if db.get(Unit, name):
+        raise HTTPException(status_code=409, detail="Essa unidade já está cadastrada")
+    db.add(Unit(name=name))
+    db.commit()
+    return {"name": name}
+
+
+@router.patch("/units/{old_name}")
+def rename_unit(old_name: str, payload: UnitPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    unit = db.get(Unit, old_name)
+    new_name = payload.name.strip().upper()
+    if unit is None:
+        raise HTTPException(status_code=404, detail="Unidade não encontrada")
+    if new_name != old_name and db.get(Unit, new_name):
+        raise HTTPException(status_code=409, detail="Essa unidade já está cadastrada")
+    for project in db.scalars(select(Project).where(Project.unidades.is_not(None))).all():
+        parts = [part.strip() for part in re.split(r"[,;/]", project.unidades) if part.strip()]
+        if old_name in parts:
+            project.unidades = ", ".join(new_name if part == old_name else part for part in parts)
+    db.delete(unit)
+    db.flush()
+    db.add(Unit(name=new_name))
+    db.commit()
+    return {"name": new_name}
+
+
+@router.get("/admin/users")
+def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return {"users": [user_dict(user) for user in db.scalars(select(User).order_by(User.email)).all()]}
+
+
+@router.post("/admin/users/actions")
+def manage_user(payload: UserActionPayload, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
+    if payload.action == "create":
+        email = (payload.email or "").strip().lower()
+        full_name = (payload.full_name or "").strip()
+        role = payload.role or "user"
+        if "@" not in email or not full_name or role not in {"user", "admin"}:
+            raise HTTPException(status_code=422, detail="Informe nome, e-mail e papel válidos")
+        if db.scalar(select(User.id).where(User.email == email)):
+            raise HTTPException(status_code=409, detail="Este e-mail já está cadastrado")
+        user = User(id=str(uuid4()), email=email, full_name=full_name, role=role, approved=False, active=True)
+        db.add(user)
+        db.commit()
+        return {"user": user_dict(user)}
+
+    if payload.action == "send_access":
+        user = db.scalar(select(User).where(User.email == (payload.email or "").strip().lower()))
+        if user is None:
+            raise HTTPException(status_code=404, detail="Usuário não encontrado")
+        token = secrets.token_urlsafe(32)
+        user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
+        user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        db.commit()
+        send_password_email(user.email, token)
+        return {"message": "Link de acesso enviado"}
+
+    user = db.get(User, payload.id) if payload.id else None
+    if user is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    if payload.action == "update":
+        email = (payload.email or user.email).strip().lower()
+        duplicate = db.scalar(select(User.id).where(User.email == email, User.id != user.id))
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Este e-mail já está em uso")
+        role = payload.role or user.role
+        if role not in {"user", "admin"}:
+            raise HTTPException(status_code=422, detail="Papel inválido")
+        if role != "admin":
+            ensure_another_admin(db, user)
+        user.email = email
+        user.full_name = (payload.full_name or user.full_name).strip()
+        user.role = role
+    elif payload.action == "approve":
+        user.approved = True
+    elif payload.action in {"activate", "deactivate"}:
+        activating = payload.action == "activate"
+        if not activating and user.id == actor.id:
+            raise HTTPException(status_code=409, detail="Não é possível inativar sua própria conta")
+        if not activating:
+            ensure_another_admin(db, user)
+        user.active = activating
+    elif payload.action == "delete":
+        if user.id == actor.id:
+            raise HTTPException(status_code=409, detail="Não é possível excluir sua própria conta")
+        ensure_another_admin(db, user)
+        db.delete(user)
+    else:
+        raise HTTPException(status_code=422, detail="Ação de usuário inválida")
+    db.commit()
+    return {"user": user_dict(user) if payload.action != "delete" else None}
