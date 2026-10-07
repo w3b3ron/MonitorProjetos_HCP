@@ -119,6 +119,7 @@ class ApiTableQuery {
         if (!id) throw new Error('ID do usuário não informado');
         path += `/${encodeURIComponent(id)}`;
       } else if (this.table === 'project_responsibles') {
+        path = '/project-responsibles';
         if (this.method === 'DELETE') {
           path += queryString(this.filters);
         } else if (this.method === 'GET') {
