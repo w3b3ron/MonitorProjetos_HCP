@@ -267,7 +267,7 @@
         <div class="border-t border-slate-100 px-5 py-3 flex gap-2 bg-white">
           <button onclick="openUpdateForm()" class="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-            Nova Atualização
+            Registrar atividade
           </button>
           <button onclick="openEditProject()" id="modal-edit-project" class="hidden items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
@@ -281,13 +281,13 @@
     </div>
   </div>
 
-  <!-- ========== FORM: NOVA ATUALIZAÇÃO ========== -->
+  <!-- ========== FORM: NOVA ATIVIDADE ========== -->
   <div id="form-update" class="fixed inset-0 z-[60] hidden">
     <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeUpdateForm()"></div>
     <div class="absolute inset-x-0 bottom-0 md:inset-0 md:flex md:items-center md:justify-center p-0 md:p-6">
       <div class="bg-white rounded-t-2xl md:rounded-2xl shadow-2xl w-full md:max-w-lg max-h-[92vh] overflow-hidden modal-enter flex flex-col">
         <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-          <h3 class="font-semibold text-slate-800">Nova Atualização</h3>
+          <h3 class="font-semibold text-slate-800">Nova atividade</h3>
           <button onclick="closeUpdateForm()" class="p-2 -mr-2 rounded-lg hover:bg-slate-100 text-slate-400">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -310,8 +310,8 @@
             </div>
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Atualização *</label>
-            <textarea id="upd-texto" required rows="3" placeholder="Descreva o que foi feito..." class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-none"></textarea>
+            <label class="block text-xs font-medium text-slate-500 mb-1">Descrição da atividade *</label>
+            <textarea id="upd-texto" required rows="3" placeholder="Descreva a atividade realizada..." class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-none"></textarea>
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">Próxima Ação</label>
@@ -320,8 +320,8 @@
           <section class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3" aria-labelledby="upd-tasks-title">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <h4 id="upd-tasks-title" class="text-sm font-semibold text-slate-800">Tarefas desta atualização</h4>
-                <p class="text-xs text-slate-500 mt-0.5">Acompanhe os próximos passos deste registro.</p>
+                <h4 id="upd-tasks-title" class="text-sm font-semibold text-slate-800">Tarefas da atividade</h4>
+                <p class="text-xs text-slate-500 mt-0.5">Acompanhe as tarefas associadas a esta atividade.</p>
               </div>
               <span id="upd-task-count" class="shrink-0 rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700" aria-live="polite">0 de 0</span>
             </div>
@@ -335,7 +335,7 @@
             </div>
           </section>
           <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Status após Atualização *</label>
+            <label class="block text-xs font-medium text-slate-500 mb-1">Status após a atividade *</label>
             <select id="upd-status" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm">
               <option value="Concluído">Concluído</option>
               <option value="Em andamento">Em andamento</option>
@@ -348,11 +348,11 @@
           </div>
           <div class="flex items-center gap-2">
             <input type="checkbox" id="upd-continuacao" class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500">
-            <label for="upd-continuacao" class="text-sm text-slate-600">É continuação da atualização anterior</label>
+            <label for="upd-continuacao" class="text-sm text-slate-600">É continuação da atividade anterior</label>
           </div>
           <div class="pt-2 flex gap-2">
             <button type="button" onclick="closeUpdateForm()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm font-medium hover:bg-slate-50">Cancelar</button>
-            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium">Salvar Atualização</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium">Salvar atividade</button>
           </div>
         </form>
       </div>
@@ -402,7 +402,7 @@
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">Escopo / Descrição</label>
-            <textarea id="proj-escopo" rows="2" placeholder="Descrição do escopo..." class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-none"></textarea>
+            <textarea id="proj-escopo" rows="6" placeholder="Descrição do escopo..." class="w-full min-h-32 px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-y"></textarea>
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">Unidades</label>
@@ -415,7 +415,7 @@
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">Benefícios</label>
-            <textarea id="proj-beneficios" rows="2" placeholder="Benefícios esperados..." class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-none"></textarea>
+            <textarea id="proj-beneficios" rows="6" placeholder="Benefícios esperados..." class="w-full min-h-32 px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm resize-y"></textarea>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>

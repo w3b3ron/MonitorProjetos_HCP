@@ -17,7 +17,7 @@ async function loadData() {
     const [projRes, histRes, usersRes, responsiblesRes, unitsRes] = await Promise.all([
       appApiClient.from('projects').select('*'),
       appApiClient.from('history').select('*'),
-      appApiClient.from('profiles').select('id, email, full_name').order('email'),
+      appApiClient.from('profiles').select('id, email, full_name').eq('active', true).order('email'),
       appApiClient.from('project_responsibles').select('project_id, user_id'),
       appApiClient.from('units').select('name').order('name')
     ]);
@@ -33,14 +33,14 @@ async function loadData() {
     PROJECT_RESPONSIBLES = responsiblesRes.data || [];
     UNITS = (unitsRes.data || []).map(unit => unit.name);
     DATA.projects.forEach(project => {
-      const assignedEmails = PROJECT_RESPONSIBLES
+      const assignedNames = PROJECT_RESPONSIBLES
         .filter(item => item.project_id === project.id)
         .map(item => {
           const user = USERS.find(candidate => candidate.id === item.user_id);
-          return user?.full_name || user?.email;
+          return user?.full_name?.trim();
         })
         .filter(Boolean);
-      if (assignedEmails.length) project.responsavel = assignedEmails.join(', ');
+      project.responsavel = assignedNames.join(', ');
     });
   } catch(e) {
     console.error('Erro ao carregar dados da API:', e);
@@ -792,9 +792,14 @@ function openModal(id) {
             <div class="w-2 h-2 rounded-full ${dot}"></div>
           </div>
           <div class="bg-slate-50 rounded-xl p-3 relative">
-            <button onclick="openUpdateForm(${inlineJsArgument(h.id)})" class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 transition">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 5.232z"/></svg>
-            </button>
+            <div class="absolute top-2 right-2 flex opacity-100 md:opacity-0 md:group-hover:opacity-100 transition">
+              <button onclick="openUpdateForm(${inlineJsArgument(h.id)})" class="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400" aria-label="Editar atividade" title="Editar atividade">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 5.232z"/></svg>
+              </button>
+              <button onclick="deleteUpdate(${inlineJsArgument(h.id)})" class="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600" aria-label="Excluir atualização" title="Excluir atualização">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v3M4 7h16"/></svg>
+              </button>
+            </div>
             <div class="flex flex-wrap items-center gap-2 mb-1">
               <span class="text-xs font-medium text-slate-500">${escapeHtml(formatDate(h.data_evento || h.data))}</span>
               <span class="text-xs text-slate-400">·</span>
@@ -812,7 +817,7 @@ function openModal(id) {
 
     histHtml += '</div>';
   } else {
-    histHtml = '<p class="text-sm text-slate-400">Nenhuma atualização registrada ainda. Clique em "Nova Atualização" para começar.</p>';
+    histHtml = '<p class="text-sm text-slate-400">Nenhuma atividade registrada ainda. Clique em "Registrar atividade" para começar.</p>';
   }
 
   document.getElementById('modal-body').innerHTML =
@@ -826,7 +831,7 @@ function openModal(id) {
     '<div class="grid grid-cols-3 gap-3 text-center"><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Início</p><p class="text-sm font-semibold">' + escapeHtml(formatDate(p.inicio)) + '</p></div><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Fim</p><p class="text-sm font-semibold">' + escapeHtml(formatDate(p.fim)) + '</p></div><div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500">Restantes</p><p class="text-sm font-semibold ' + (p.dias_restantes!==null && p.dias_restantes<=3 ? 'text-amber-600':'') + '">' + (p.dias_restantes!==null ? escapeHtml(p.dias_restantes)+'d':'—') + '</p></div></div>' +
     (p.escopo ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Escopo / Descrição</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.escopo) + '</p></div>' : '') +
     (p.beneficios ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Benefícios</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.beneficios) + '</p></div>' : '') +
-    '<div><p class="text-xs font-medium text-slate-500 mb-3">Histórico de Atualizações (' + hist.length + ')</p>' + histHtml + '</div>';
+    '<div><p class="text-xs font-medium text-slate-500 mb-3">Atividades do Projeto (' + hist.length + ')</p>' + histHtml + '</div>';
 
   document.getElementById('modal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
@@ -846,26 +851,23 @@ function openUpdateForm(historyId = null) {
   document.getElementById('upd-projeto-nome').textContent = p.id + ' · ' + p.nome;
 
   if (historyId) {
-    const h = DATA.history.find(x => x.id === historyId);
-    if (h) {
-      document.getElementById('form-update').querySelector('h3').textContent = 'Editar Atualização';
-      document.getElementById('upd-history-id').value = h.id;
-      document.getElementById('upd-data').value = h.data_evento || h.data || '';
-      document.getElementById('upd-autor').value = h.autor;
-      document.getElementById('upd-texto').value = h.descricao || h.atualizacao || '';
-      document.getElementById('upd-proxima').value = h.proxima_acao || '';
-      document.getElementById('upd-status').value = h.status_apos;
-      document.getElementById('upd-continuacao').checked = !!h.relacao;
-      updateTasks = normalizeUpdateTasks(h.tarefas);
-    }
+    const h = DATA.history.find(x => String(x.id) === String(historyId));
+    if (!h) return showToast('Atividade não encontrada');
+    document.getElementById('form-update').querySelector('h3').textContent = 'Editar atividade';
+    document.getElementById('upd-history-id').value = h.id;
+    document.getElementById('upd-data').value = h.data_evento || h.data || '';
+    document.getElementById('upd-autor').value = h.autor;
+    document.getElementById('upd-texto').value = h.descricao || h.atualizacao || '';
+    document.getElementById('upd-proxima').value = h.proxima_acao || '';
+    document.getElementById('upd-status').value = h.status_apos;
+    document.getElementById('upd-continuacao').checked = !!h.relacao;
+    updateTasks = normalizeUpdateTasks(h.tarefas);
   } else {
-    document.getElementById('form-update').querySelector('h3').textContent = 'Nova Atualização';
+    document.getElementById('form-update').querySelector('h3').textContent = 'Nova atividade';
     document.getElementById('upd-history-id').value = '';
     document.getElementById('upd-data').value = todayISO();
-    const latestAuthoredUpdate = DATA.history
-      .filter(item => item.autor)
-      .sort((a, b) => String(b.created_at || b.data_evento || '').localeCompare(String(a.created_at || a.data_evento || '')))[0];
-    document.getElementById('upd-autor').value = latestAuthoredUpdate?.autor || '';
+    const currentUserName = USERS.find(user => user.id === CURRENT_USER_ID)?.full_name?.trim();
+    document.getElementById('upd-autor').value = currentUserName || '';
     document.getElementById('upd-texto').value = '';
     document.getElementById('upd-proxima').value = '';
     document.getElementById('upd-status').value = 'Em andamento';
@@ -972,7 +974,7 @@ async function saveUpdate(e) {
       if (error) throw error;
     }
 
-    showToast(hid ? 'Histórico atualizado' : 'Atualização salva com sucesso');
+    showToast(hid ? 'Atividade atualizada' : 'Atividade registrada com sucesso');
 
     await loadData();
     closeUpdateForm();
@@ -982,7 +984,25 @@ async function saveUpdate(e) {
     if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
   } catch (err) {
     console.error(err);
-    alert('Erro ao salvar atualização: ' + err.message);
+    alert('Erro ao salvar atividade: ' + err.message);
+  }
+}
+
+async function deleteUpdate(historyId) {
+  if (!confirm('Tem certeza de que deseja excluir esta atividade?')) return;
+  try {
+    const { error } = await appApiClient.from('history').delete().eq('id', historyId);
+    if (error) throw error;
+
+    showToast('Atividade excluída');
+    await loadData();
+    openModal(currentProjectId);
+    renderDashboard();
+    filterProjects();
+    if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
+  } catch (err) {
+    console.error(err);
+    alert('Erro ao excluir atividade: ' + err.message);
   }
 }
 
@@ -1001,7 +1021,7 @@ function renderResponsibleOptions(selectedIds = [], disabled = !CURRENT_IS_ADMIN
 
   const selected = new Set(selectedIds);
   container.innerHTML = USERS.map(user => {
-    const label = user.full_name ? `${user.full_name} <${user.email}>` : user.email || user.id;
+    const label = user.full_name?.trim() || 'Nome não informado';
     return `
       <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
         <input type="checkbox" name="project-responsibles" value="${escapeHtml(user.id)}" class="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" ${selected.has(user.id) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
@@ -1024,8 +1044,10 @@ async function saveProjectResponsibles(projectId, selectedIds) {
   if (selectError) throw selectError;
 
   const existingIds = (existing || []).map(item => item.user_id);
-  const toAdd = selectedIds.filter(userId => !existingIds.includes(userId));
-  const toRemove = existingIds.filter(userId => !selectedIds.includes(userId));
+  const inactiveIds = existingIds.filter(userId => !USERS.some(user => user.id === userId));
+  const desiredIds = [...new Set([...selectedIds, ...inactiveIds])];
+  const toAdd = desiredIds.filter(userId => !existingIds.includes(userId));
+  const toRemove = existingIds.filter(userId => !desiredIds.includes(userId));
 
   if (toAdd.length) {
     const { error } = await appApiClient.from('project_responsibles').insert(
@@ -1053,7 +1075,8 @@ function openNewProjectModal() {
   updateGeneratedProjectId();
   document.getElementById('proj-escopo').value = '';
   renderUnitOptions([]);
-  renderResponsibleOptions([]);
+  const currentUserIsActive = USERS.some(user => user.id === CURRENT_USER_ID);
+  renderResponsibleOptions(currentUserIsActive ? [CURRENT_USER_ID] : []);
   document.getElementById('proj-beneficios').value = '';
   document.getElementById('proj-inicio').value = '';
   document.getElementById('proj-fim').value = '';
@@ -1115,7 +1138,7 @@ async function saveProject(e) {
     escopo: document.getElementById('proj-escopo').value.trim(),
     unidades: selectedUnitNames().join(', '),
     beneficios: document.getElementById('proj-beneficios').value.trim(),
-    responsavel: USERS.filter(user => responsibleIds.includes(user.id)).map(user => user.full_name || user.email).join(', '),
+    responsavel: USERS.filter(user => responsibleIds.includes(user.id)).map(user => user.full_name?.trim()).filter(Boolean).join(', '),
     prioridade: document.getElementById('proj-prioridade').value,
     inicio: document.getElementById('proj-inicio').value || null,
     fim: document.getElementById('proj-fim').value || null,

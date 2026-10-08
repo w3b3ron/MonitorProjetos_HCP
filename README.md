@@ -1,6 +1,6 @@
 # Monitor de Projetos HCP
 
-Aplicação web para acompanhamento de projetos, cronogramas, indicadores e histórico de atualizações.
+Aplicação web para acompanhamento de projetos, cronogramas, indicadores e atividades dos projetos.
 
 ## Visão geral
 
@@ -184,6 +184,69 @@ Antes de disponibilizar a aplicação para os gestores, confirme:
 - a autenticação básica está funcionando
 - os usuários, unidades e projetos podem ser criados
 - as permissões e vínculos estão consistentes
+
+## Atividades do projeto
+
+Cada projeto possui uma linha do tempo de atividades com data, autor, descrição, próxima ação, status e tarefas associadas. O usuário pode registrar uma atividade, acompanhar suas tarefas e editar ou excluir registros existentes conforme as permissões do projeto. A interface preenche o autor com o nome do usuário conectado e permite alterá-lo; ao criar um projeto, o usuário conectado é pré-selecionado como responsável.
+
+## Atualização do servidor
+
+Use este procedimento para publicar uma versão já enviada à branch `main` do Git. Faça primeiro a atualização em homologação e valide os fluxos da aplicação antes de atualizar produção.
+
+### 1. Fazer backup e verificar o servidor
+
+No servidor, entre no diretório do projeto. Confirme que `.env` existe e que não há alterações locais que precisem ser preservadas:
+
+```sh
+cd /caminho/da/aplicacao
+git status --short
+test -f .env
+docker compose ps
+```
+
+Se o Git mostrar alterações locais, pare e alinhe-as com a equipe antes de continuar. Não copie `.env` para o repositório nem o substitua pela versão do Git.
+
+Crie o backup fora do diretório do repositório para evitar que ele seja enviado ao Git:
+
+```sh
+mkdir -p ../hcp-backups
+backup_file="../hcp-backups/hcp_monitor_$(date +%Y%m%d_%H%M%S).sql"
+docker compose exec -T db pg_dump -U hcp_monitor -d hcp_monitor > "$backup_file"
+test -s "$backup_file"
+```
+
+Mantenha o backup em local protegido e confirme que o comando terminou sem erro antes de prosseguir.
+
+### 2. Baixar e publicar a versão
+
+Com a branch e a árvore de trabalho do servidor verificadas:
+
+```sh
+git pull --ff-only origin main
+docker compose config -q
+docker compose up -d --build
+```
+
+`docker compose up -d --build` recompila as imagens necessárias e mantém o volume `postgres_data`. Não execute `docker compose down -v`: esse comando remove o banco de produção.
+
+### 3. Verificar a aplicação
+
+```sh
+docker compose ps
+docker compose logs --tail=100 api web
+docker compose exec -T api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health').read().decode())"
+curl -fsS http://127.0.0.1:8080/ -o /dev/null
+```
+
+O endpoint de saúde deve responder sem erro, os containers devem estar saudáveis e a página deve retornar HTTP 200. Se `APP_PORT` for diferente de `8080`, ajuste a URL do `curl` para a porta configurada. Depois, confira login, lista de projetos e atividades no navegador.
+
+Para validar edição e exclusão de atividades, use homologação ou um projeto/registro de teste aprovado pela equipe; não altere registros reais apenas para smoke test.
+
+### 4. Reverter se necessário
+
+Se a nova versão apresentar falha, identifique com a equipe o commit de reversão, aplique-o na branch `main` usando `git revert`, envie a reversão ao remoto e repita os passos de pull e rebuild. Preserve o backup do banco; esta atualização não altera o schema e não requer restauração do banco como parte da reversão do código.
+
+Não restaure um backup diretamente sobre o banco em uso sem um procedimento de recuperação aprovado. Teste a restauração em uma instância separada.
 
 ## Migração de dados (apenas quando realmente necessária)
 

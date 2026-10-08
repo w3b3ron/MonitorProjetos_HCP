@@ -115,6 +115,9 @@ class ApiTableQuery {
         if (!id) throw new Error('ID do histórico não informado');
         path += `/${encodeURIComponent(id)}`;
         this.method = 'PUT';
+      } else if (this.table === 'history' && this.method === 'DELETE') {
+        if (!id) throw new Error('ID do histórico não informado');
+        path += `/${encodeURIComponent(id)}`;
       } else if (this.table === 'profiles' && this.method === 'PATCH') {
         if (!id) throw new Error('ID do usuário não informado');
         path += `/${encodeURIComponent(id)}`;

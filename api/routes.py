@@ -98,6 +98,16 @@ def require_project_editor(db: Session, user: User, project_id: str) -> Project:
     return project
 
 
+def sync_project_status(db: Session, project: Project) -> None:
+    latest_status = db.scalar(
+        select(History.status_apos)
+        .where(History.projeto_id == project.id)
+        .order_by(History.data_evento.desc(), History.id.desc())
+        .limit(1)
+    )
+    project.status = latest_status or "Não iniciado"
+
+
 def ensure_another_admin(db: Session, user: User) -> None:
     if user.role != "admin" or not user.active or not user.approved:
         return
@@ -281,7 +291,8 @@ def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user:
     project = require_project_editor(db, user, payload.projeto_id)
     item = History(**payload.model_dump())
     db.add(item)
-    project.status = payload.status_apos
+    db.flush()
+    sync_project_status(db, project)
     db.commit()
     db.refresh(item)
     return history_dict(item)
@@ -291,17 +302,30 @@ def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user:
 def update_history(history_id: int, payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     item = db.get(History, history_id)
     if item is None:
-        raise HTTPException(status_code=404, detail="Atualização não encontrada")
+        raise HTTPException(status_code=404, detail="Atividade não encontrada")
     require_project_editor(db, user, item.projeto_id)
     if item.projeto_id != payload.projeto_id:
         raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
     for key, value in payload.model_dump().items():
         setattr(item, key, value)
     project = db.get(Project, item.projeto_id)
-    project.status = payload.status_apos
+    sync_project_status(db, project)
     db.commit()
     db.refresh(item)
     return history_dict(item)
+
+
+@router.delete("/history/{history_id}")
+def delete_history(history_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    item = db.get(History, history_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Atividade não encontrada")
+    project = require_project_editor(db, user, item.projeto_id)
+    db.delete(item)
+    db.flush()
+    sync_project_status(db, project)
+    db.commit()
+    return {"id": history_id}
 
 
 @router.get("/profiles")
