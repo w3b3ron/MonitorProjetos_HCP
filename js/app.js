@@ -9,6 +9,7 @@ let CURRENT_USER_ID = null;
 
 let currentProjectId = null;
 let projectVersionAtOpen = null; // Para controle de concorrência
+let projectIdAtOpen = null;
 let updateTasks = [];
 let completedProjectsExpanded = false;
 
@@ -58,8 +59,22 @@ function recalculateProject(p) {
   if (hist.length === 0) {
     p.pct = p.status === 'Concluído' ? 1 : 0;
   } else {
-    const done = hist.filter(h => h.status_apos === 'Concluído').length;
-    p.pct = Math.round((done / hist.length) * 10000) / 10000;
+    const progress = hist.reduce((total, activity) => {
+      const tasks = Array.isArray(activity.tarefas)
+        ? activity.tarefas.filter(task => task && typeof task.texto === 'string' && task.texto.trim())
+        : [];
+      if (tasks.length) {
+        total.completed += tasks.filter(task => task.concluida).length;
+        total.units += tasks.length;
+      } else {
+        total.completed += activity.status_apos === 'Concluído'
+          ? 1
+          : activity.status_apos === 'Em andamento' ? 0.5 : 0;
+        total.units += 1;
+      }
+      return total;
+    }, { completed: 0, units: 0 });
+    p.pct = Math.round((progress.completed / progress.units) * 10000) / 10000;
   }
   const today = new Date(); today.setHours(0,0,0,0);
   if (!p.inicio || !p.fim) {
@@ -121,10 +136,11 @@ function projectIdPrefix(type) {
   })[type] || 'OUTR';
 }
 
-function nextProjectId(type) {
+function nextProjectId(type, excludedProjectId = null) {
   const prefix = projectIdPrefix(type);
   const idPattern = new RegExp('^' + prefix + '-(\\d+)$', 'i');
   const maxSequence = DATA.projects.reduce((max, project) => {
+    if (project.id === excludedProjectId) return max;
     const match = String(project.id || '').match(idPattern);
     return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
@@ -132,8 +148,17 @@ function nextProjectId(type) {
 }
 
 function updateGeneratedProjectId() {
-  if (document.getElementById('proj-mode').value !== 'new') return;
-  document.getElementById('proj-id').value = nextProjectId(document.getElementById('proj-tipo').value);
+  const mode = document.getElementById('proj-mode').value;
+  const type = document.getElementById('proj-tipo').value;
+  if (mode === 'new') {
+    document.getElementById('proj-id').value = nextProjectId(type);
+  } else if (mode === 'edit') {
+    const originalProject = DATA.projects.find(project => project.id === projectIdAtOpen);
+    if (!originalProject) return;
+    document.getElementById('proj-id').value = type === projectType(originalProject)
+      ? originalProject.id
+      : nextProjectId(type, originalProject.id);
+  }
 }
 
 function formatDate(d) {
@@ -1068,6 +1093,7 @@ async function saveProjectResponsibles(projectId, selectedIds) {
 
 function openNewProjectModal() {
   if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem criar projetos');
+  projectIdAtOpen = null;
   document.getElementById('form-project-title').textContent = 'Novo Projeto';
   document.getElementById('proj-mode').value = 'new';
   document.getElementById('proj-nome').value = '';
@@ -1091,6 +1117,7 @@ function openEditProject() {
   if (!currentProjectId) return;
   const p = DATA.projects.find(x => x.id === currentProjectId);
   if (!p) return;
+  projectIdAtOpen = p.id;
   document.getElementById('form-project-title').textContent = 'Editar Projeto';
   document.getElementById('proj-mode').value = 'edit';
   document.getElementById('proj-id').value = p.id;
@@ -1116,6 +1143,7 @@ function closeProjectForm() {
 async function saveProject(e) {
   e.preventDefault();
   const mode = document.getElementById('proj-mode').value;
+  const originalId = mode === 'edit' ? projectIdAtOpen : null;
   const id = mode === 'new'
     ? nextProjectId(document.getElementById('proj-tipo').value)
     : document.getElementById('proj-id').value.trim().toUpperCase();
@@ -1154,7 +1182,7 @@ async function saveProject(e) {
       let updateQuery = appApiClient
         .from('projects')
         .update({ ...payload, expected_updated_at: projectVersionAtOpen })
-        .eq('id', id);
+        .eq('id', originalId);
       updateQuery = projectVersionAtOpen == null
         ? updateQuery.is('updated_at', null)
         : updateQuery.eq('updated_at', projectVersionAtOpen);
@@ -1165,7 +1193,7 @@ async function saveProject(e) {
         const { data: currentProject, error: lookupError } = await appApiClient
           .from('projects')
           .select('updated_at')
-          .eq('id', id)
+          .eq('id', originalId)
           .maybeSingle();
         if (lookupError) throw lookupError;
         if (!currentProject) {
@@ -1181,6 +1209,7 @@ async function saveProject(e) {
 
     if (CURRENT_IS_ADMIN) await saveProjectResponsibles(id, responsibleIds);
 
+    if (mode === 'edit' && currentProjectId === originalId) currentProjectId = id;
     await loadData();
     closeProjectForm();
     if (mode === 'edit' && currentProjectId === id) openModal(id);

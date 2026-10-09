@@ -9,7 +9,8 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
@@ -258,8 +259,6 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado")
-    if project_id != payload.id:
-        raise HTTPException(status_code=422, detail="O ID informado não corresponde ao projeto")
     expected = payload.expected_updated_at
     current = project.updated_at
     if expected and current:
@@ -269,7 +268,29 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
             expected = expected.replace(tzinfo=timezone.utc)
         if current != expected:
             raise HTTPException(status_code=409, detail="Este projeto foi alterado desde que você o abriu. Reabra e tente novamente.")
-    for key, value in payload.model_dump(exclude={"expected_updated_at", "responsible_ids"}).items():
+
+    values = payload.model_dump(exclude={"expected_updated_at", "responsible_ids"})
+    if project_id != payload.id:
+        if db.get(Project, payload.id) is not None:
+            raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
+        values["created_at"] = project.created_at
+        replacement = Project(**values)
+        db.add(replacement)
+        try:
+            db.flush()
+            db.execute(update(History).where(History.projeto_id == project_id).values(projeto_id=payload.id))
+            db.execute(update(ProjectResponsible).where(
+                ProjectResponsible.project_id == project_id
+            ).values(project_id=payload.id))
+            db.delete(project)
+            db.commit()
+        except IntegrityError as error:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Já existe um projeto com este ID") from error
+        db.refresh(replacement)
+        return project_dict(replacement)
+
+    for key, value in values.items():
         setattr(project, key, value)
     db.commit()
     db.refresh(project)
