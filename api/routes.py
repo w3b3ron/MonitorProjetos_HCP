@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -374,7 +374,7 @@ def add_project_responsibles(payload: list[dict], db: Session = Depends(get_db),
 
 
 @router.delete("/project-responsibles")
-def remove_project_responsibles(project_id: str, user_id: list[str], db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def remove_project_responsibles(project_id: str, user_id: list[str] = Query(...), db: Session = Depends(get_db), _: User = Depends(require_admin)):
     rows = db.scalars(select(ProjectResponsible).where(
         ProjectResponsible.project_id == project_id,
         ProjectResponsible.user_id.in_(user_id),
