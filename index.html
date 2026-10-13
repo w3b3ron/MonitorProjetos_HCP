@@ -66,28 +66,31 @@
   <!-- ========== HEADER ========== -->
   <header class="sticky top-0 z-40 bg-slate-900 text-white shadow-lg">
     <div class="max-w-7xl mx-auto px-4 sm:px-6">
-      <div class="flex items-center justify-between h-14 md:h-16">
+      <div class="flex items-center justify-between min-h-14 md:min-h-16 py-2">
         <div class="flex items-center gap-3">
           <img src="MonitorProjetos_logo.png" alt="HCP" class="h-9 w-9 rounded-lg object-contain p-0.5">
           <div>
             <h1 class="font-semibold text-sm md:text-base leading-tight">Monitoramento de Projetos</h1>
             <p class="text-xs text-slate-400 hidden sm:block">Portfólio TI · Saúde</p>
+            <p id="current-user-name" class="hidden max-w-[56vw] truncate text-[11px] leading-tight text-slate-300 sm:max-w-48"></p>
           </div>
         </div>
         <div class="flex items-center gap-2">
+          <div class="hidden md:flex">
           <button onclick="openAdminModal()" id="btn-admin" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-700 hover:bg-slate-600 text-white transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37.996.608 2.296.072 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
             Admin
           </button>
-          <button onclick="openNewProjectModal()" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition">
+          </div>
+          <button onclick="openNewProjectModal()" class="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
             Novo Projeto
           </button>
-          <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-brand-600 text-white">Dashboard</button>
-          <button onclick="switchView('projects')" id="nav-projects" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Projetos</button>
-          <button onclick="switchView('cronograma')" id="nav-cronograma" class="nav-btn px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Cronograma</button>
-          <button onclick="openPasswordModal()" id="btn-change-password" class="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Minha senha</button>
-          <button onclick="handleLogout()" class="px-3 py-1.5 rounded-lg text-sm font-medium text-red-400 hover:bg-red-900/30 transition flex items-center gap-1">
+          <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium bg-brand-600 text-white">Dashboard</button>
+          <button onclick="switchView('projects')" id="nav-projects" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Projetos</button>
+          <button onclick="switchView('cronograma')" id="nav-cronograma" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Cronograma</button>
+          <button onclick="openPasswordModal()" id="btn-change-password" class="hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Minha senha</button>
+          <button onclick="handleLogout()" class="hidden md:flex px-3 py-1.5 rounded-lg text-sm font-medium text-red-400 hover:bg-red-900/30 transition items-center gap-1">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V17a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
             Sair
           </button>
@@ -102,8 +105,9 @@
       <button onclick="openAdminModal()" class="shrink-0 rounded-md bg-amber-900 px-3 py-2 text-sm font-medium text-white hover:bg-amber-800">Revisar cadastros</button>
     </div>
   </div>
+  <div id="project-notices" class="hidden max-w-7xl mx-auto px-4 sm:px-6 pt-4 space-y-3" aria-live="polite"></div>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-24 md:pb-6">
 
     <!-- ========== DASHBOARD ========== -->
     <section id="view-dashboard" class="space-y-6 fade-in">
@@ -226,22 +230,34 @@
 
   <!-- ========== MOBILE BOTTOM NAV ========== -->
   <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 safe-bottom z-40">
-    <div class="flex justify-around py-2">
-      <button onclick="switchView('dashboard')" class="flex flex-col items-center gap-0.5 px-3 py-1 text-brand-600" id="mnav-dashboard">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
-        <span class="text-[10px] font-medium">Dashboard</span>
+    <div id="mobile-nav-items" class="grid grid-cols-6 items-center px-1 py-1">
+      <button onclick="switchView('dashboard')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-brand-600" id="mnav-dashboard" aria-label="Dashboard">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        <span class="text-[9px] font-medium">Dashboard</span>
       </button>
-      <button onclick="switchView('projects')" class="flex flex-col items-center gap-0.5 px-3 py-1 text-slate-400" id="mnav-projects">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        <span class="text-[10px] font-medium">Projetos</span>
+      <button onclick="switchView('projects')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-projects" aria-label="Projetos">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+        <span class="text-[9px] font-medium">Projetos</span>
       </button>
-      <button onclick="switchView('cronograma')" class="flex flex-col items-center gap-0.5 px-3 py-1 text-slate-400" id="mnav-cronograma">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-        <span class="text-[10px] font-medium">Cronograma</span>
+      <button onclick="switchView('cronograma')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-cronograma" aria-label="Cronograma">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        <span class="text-[9px] font-medium">Cronograma</span>
       </button>
-      <button onclick="openNewProjectModal()" class="flex flex-col items-center gap-0.5 px-3 py-1 text-slate-400">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-        <span class="text-[10px] font-medium">Novo</span>
+      <button onclick="openNewProjectModal()" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" aria-label="Novo projeto">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        <span class="text-[9px] font-medium">Novo</span>
+      </button>
+      <button onclick="openPasswordModal()" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" aria-label="Minha senha">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+        <span class="text-[9px] font-medium">Senha</span>
+      </button>
+      <button onclick="handleLogout()" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-red-500" aria-label="Sair">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+        <span class="text-[9px] font-medium">Sair</span>
+      </button>
+      <button onclick="openAdminModal()" id="btn-admin-mobile" class="hidden min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" aria-label="Administração">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37.996.608 2.296.072 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span class="text-[9px] font-medium">Admin</span>
       </button>
     </div>
   </nav>
@@ -265,7 +281,7 @@
         </div>
         <div class="overflow-y-auto scrollbar-thin flex-1 px-5 py-4 space-y-5" id="modal-body"></div>
         <div class="border-t border-slate-100 px-5 py-3 flex gap-2 bg-white">
-          <button onclick="openUpdateForm()" class="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition">
+          <button onclick="openUpdateForm()" id="modal-add-update" class="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-sm font-medium transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
             Registrar atividade
           </button>

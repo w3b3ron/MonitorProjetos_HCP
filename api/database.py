@@ -2,7 +2,7 @@ import os
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 
 from .models import Base, Unit, User
@@ -29,6 +29,11 @@ def initialize_database():
         raise RuntimeError("Substitua o valor ilustrativo de POSTGRES_PASSWORD no arquivo .env")
 
     Base.metadata.create_all(bind=engine)
+    project_columns = {column["name"] for column in inspect(engine).get_columns("projects")}
+    if "created_by" not in project_columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE projects ADD COLUMN created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL"))
+
     with SessionLocal() as db:
         for name in DEFAULT_UNITS:
             if db.get(Unit, name) is None:

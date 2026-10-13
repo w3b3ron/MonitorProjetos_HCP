@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import History, Project, ProjectResponsible, Unit, User
+from .models import History, Project, ProjectResponsible, ProjectView, Unit, User
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
 
 router = APIRouter()
@@ -81,7 +81,7 @@ def user_dict(user: User) -> dict:
 def project_dict(project: Project) -> dict:
     return {key: getattr(project, key) for key in (
         "id", "nome", "tipo", "escopo", "unidades", "beneficios", "responsavel",
-        "prioridade", "inicio", "fim", "status", "created_at", "updated_at")}
+        "prioridade", "inicio", "fim", "status", "created_by", "created_at", "updated_at")}
 
 
 def history_dict(item: History) -> dict:
@@ -94,8 +94,8 @@ def require_project_editor(db: Session, user: User, project_id: str) -> Project:
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado")
-    if user.role != "admin" and db.get(ProjectResponsible, (project_id, user.id)) is None:
-        raise HTTPException(status_code=403, detail="Somente responsáveis ou administradores podem atualizar o projeto")
+    if user.role != "admin" and project.created_by != user.id and db.get(ProjectResponsible, (project_id, user.id)) is None:
+        raise HTTPException(status_code=403, detail="Somente o criador, responsáveis ou administradores podem atualizar o projeto")
     return project
 
 
@@ -244,21 +244,26 @@ def confirm_password_reset(payload: dict, db: Session = Depends(get_db)):
 
 
 @router.post("/projects", status_code=status.HTTP_201_CREATED)
-def create_project(payload: ProjectPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def create_project(payload: ProjectPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if db.get(Project, payload.id):
         raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
     project = Project(**payload.model_dump(exclude={"expected_updated_at", "responsible_ids"}))
+    project.created_by = user.id
     db.add(project)
+    db.flush()
+    responsible_ids = set(payload.responsible_ids) | {user.id}
+    for user_id in responsible_ids:
+        if db.get(User, user_id) is None:
+            raise HTTPException(status_code=422, detail="Responsável inválido")
+        db.add(ProjectResponsible(project_id=project.id, user_id=user_id))
     db.commit()
     db.refresh(project)
     return project_dict(project)
 
 
 @router.put("/projects/{project_id}")
-def update_project(project_id: str, payload: ProjectPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
-    project = db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+def update_project(project_id: str, payload: ProjectPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project = require_project_editor(db, user, project_id)
     expected = payload.expected_updated_at
     current = project.updated_at
     if expected and current:
@@ -274,6 +279,7 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
         if db.get(Project, payload.id) is not None:
             raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
         values["created_at"] = project.created_at
+        values["created_by"] = project.created_by
         replacement = Project(**values)
         db.add(replacement)
         try:
@@ -379,6 +385,26 @@ def get_project_responsibles(project_id: str | None = None, db: Session = Depend
     if project_id:
         query = query.where(ProjectResponsible.project_id == project_id)
     return [{"project_id": row.project_id, "user_id": row.user_id} for row in db.scalars(query).all()]
+
+
+@router.get("/project-views")
+def get_project_views(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return [row.project_id for row in db.scalars(select(ProjectView).where(ProjectView.user_id == user.id)).all()]
+
+
+@router.post("/project-views")
+def mark_project_view(payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project_id = str(payload.get("project_id", ""))
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    if project.created_by != user.id and db.get(ProjectResponsible, (project_id, user.id)) is None:
+        raise HTTPException(status_code=403, detail="Somente responsáveis podem registrar a visualização")
+    key = (project_id, user.id)
+    if db.get(ProjectView, key) is None:
+        db.add(ProjectView(project_id=project_id, user_id=user.id))
+        db.commit()
+    return {"project_id": project_id}
 
 
 @router.post("/project-responsibles", status_code=status.HTTP_201_CREATED)

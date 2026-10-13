@@ -128,6 +128,8 @@ class ApiTableQuery {
         } else if (this.method === 'GET') {
           path += queryString(this.filters);
         }
+      } else if (this.table === 'project_views') {
+        path = '/project-views';
       } else if (this.table === 'profiles' && this.method === 'GET') {
         path += queryString(this.filters);
       }

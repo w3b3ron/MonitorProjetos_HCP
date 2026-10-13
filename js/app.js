@@ -3,6 +3,7 @@ const DEFAULT_UNITS = ['HMR', 'HSS', 'HMA', 'HCP', 'UPA IGARASSU', 'UPAE PALMARE
 let DATA = { projects: [], history: [] };
 let USERS = [];
 let PROJECT_RESPONSIBLES = [];
+let PROJECT_VIEWED_IDS = [];
 let UNITS = DEFAULT_UNITS.slice();
 let CURRENT_IS_ADMIN = false;
 let CURRENT_USER_ID = null;
@@ -15,12 +16,13 @@ let completedProjectsExpanded = false;
 
 async function loadData() {
   try {
-    const [projRes, histRes, usersRes, responsiblesRes, unitsRes] = await Promise.all([
+    const [projRes, histRes, usersRes, responsiblesRes, unitsRes, viewsRes] = await Promise.all([
       appApiClient.from('projects').select('*'),
       appApiClient.from('history').select('*'),
       appApiClient.from('profiles').select('id, email, full_name').eq('active', true).order('email'),
       appApiClient.from('project_responsibles').select('project_id, user_id'),
-      appApiClient.from('units').select('name').order('name')
+      appApiClient.from('units').select('name').order('name'),
+      appApiClient.from('project_views').select('*')
     ]);
 
     if (projRes.error) throw projRes.error;
@@ -28,10 +30,12 @@ async function loadData() {
     if (usersRes.error) throw usersRes.error;
     if (responsiblesRes.error) throw responsiblesRes.error;
     if (unitsRes.error) throw unitsRes.error;
+    if (viewsRes.error) throw viewsRes.error;
 
     DATA = { projects: projRes.data, history: histRes.data };
     USERS = usersRes.data || [];
     PROJECT_RESPONSIBLES = responsiblesRes.data || [];
+    PROJECT_VIEWED_IDS = viewsRes.data || [];
     UNITS = (unitsRes.data || []).map(unit => unit.name);
     DATA.projects.forEach(project => {
       const assignedNames = PROJECT_RESPONSIBLES
@@ -49,6 +53,7 @@ async function loadData() {
     DATA = { projects: [], history: [] };
     USERS = [];
     PROJECT_RESPONSIBLES = [];
+    PROJECT_VIEWED_IDS = [];
     UNITS = DEFAULT_UNITS.slice();
   }
   init();
@@ -207,11 +212,17 @@ async function checkUserSession() {
     const approved = await checkAdminStatus();
     if (!approved) {
       await appApiClient.auth.signOut();
+      CURRENT_USER_ID = null;
+      document.getElementById('current-user-name').textContent = '';
+      document.getElementById('current-user-name').classList.add('hidden');
       overlay.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
       document.getElementById('pending-users-alert').classList.add('hidden');
       DATA = { projects: [], history: [] };
       USERS = [];
       PROJECT_RESPONSIBLES = [];
+      PROJECT_VIEWED_IDS = [];
+      CURRENT_USER_ID = null;
+      CURRENT_IS_ADMIN = false;
       init();
       showToast(approved === false
         ? 'Cadastro pendente de aprovação pelo administrador.'
@@ -229,11 +240,16 @@ async function checkUserSession() {
     DATA = { projects: [], history: [] };
     USERS = [];
     PROJECT_RESPONSIBLES = [];
+    PROJECT_VIEWED_IDS = [];
     CURRENT_IS_ADMIN = false;
     CURRENT_USER_ID = null;
     document.getElementById('pending-users-alert').classList.add('hidden');
     document.getElementById('btn-admin').classList.add('hidden');
     document.getElementById('btn-admin').classList.remove('flex');
+    document.getElementById('btn-admin-mobile').classList.add('hidden');
+    document.getElementById('mobile-nav-items').classList.replace('grid-cols-7', 'grid-cols-6');
+    document.getElementById('current-user-name').textContent = '';
+    document.getElementById('current-user-name').classList.add('hidden');
     init();
   }
 }
@@ -348,9 +364,16 @@ async function handleLogout() {
 // ========== ADMIN LOGIC ==========
 async function checkAdminStatus() {
   const adminButton = document.getElementById('btn-admin');
+  const mobileAdminButton = document.getElementById('btn-admin-mobile');
+  const mobileNavItems = document.getElementById('mobile-nav-items');
+  const userName = document.getElementById('current-user-name');
   CURRENT_IS_ADMIN = false;
   adminButton.classList.add('hidden');
   adminButton.classList.remove('flex');
+  mobileAdminButton.classList.add('hidden');
+  mobileNavItems.classList.replace('grid-cols-7', 'grid-cols-6');
+  userName.textContent = '';
+  userName.classList.add('hidden');
 
   const { data: { user }, error: userError } = await appApiClient.auth.getUser();
   if (userError) {
@@ -359,6 +382,8 @@ async function checkAdminStatus() {
   }
   if (!user) return null;
   CURRENT_USER_ID = user.id;
+  userName.textContent = user.full_name?.trim() || user.email || 'Usuário';
+  userName.classList.remove('hidden');
 
   const { data, error } = await appApiClient
     .from('profiles')
@@ -378,6 +403,9 @@ async function checkAdminStatus() {
     CURRENT_IS_ADMIN = true;
     adminButton.classList.remove('hidden');
     adminButton.classList.add('flex');
+    mobileAdminButton.classList.remove('hidden');
+    mobileAdminButton.classList.add('flex');
+    mobileNavItems.classList.replace('grid-cols-6', 'grid-cols-7');
   }
   return true;
 }
@@ -699,10 +727,52 @@ function renderDashboard() {
     '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="w-full text-left p-3 rounded-xl hover:bg-slate-50 border border-slate-100 transition"><div class="flex items-center justify-between gap-2"><span class="font-mono text-xs text-brand-600">' + escapeHtml(p.id) + '</span>' + badge(statusBadge(p.status), p.status || '—') + '</div><p class="text-sm text-slate-700 mt-1 line-clamp-1">' + escapeHtml(p.nome) + '</p><div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div></button>'
   ).join('') : '<p class="text-sm text-slate-400">Nenhum projeto em execução no momento.</p>';
 
-  const alertas = projects.filter(p => p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO' || (p.dias_restantes !== null && p.dias_restantes <= 5 && p.situacao !== 'CONCLUÍDO'));
+  const alertas = projects.filter(p => isCurrentUserResponsible(p.id) && (p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO'));
   document.getElementById('alertas').innerHTML = alertas.length ? alertas.map(p =>
     '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="text-left p-3 rounded-xl border ' + (p.situacao==='ATENÇÃO'|| (p.dias_restantes!==null && p.dias_restantes<=3) ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-slate-50') + ' hover:shadow-sm transition"><div class="flex items-center gap-2 mb-1"><span class="font-mono text-xs font-semibold text-brand-700">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div><p class="text-sm text-slate-700 line-clamp-1">' + escapeHtml(p.nome) + '</p><p class="text-xs text-slate-500 mt-1">Fim: ' + escapeHtml(formatDate(p.fim)) + ' · ' + (p.dias_restantes !== null ? escapeHtml(p.dias_restantes) + ' dias restantes' : 'Sem data') + '</p></button>'
   ).join('') : '<p class="text-sm text-slate-400 col-span-2">Nenhum alerta no momento. Tudo sob controle!</p>';
+  renderProjectNotices();
+}
+
+function isCurrentUserResponsible(projectId) {
+  return !!CURRENT_USER_ID && PROJECT_RESPONSIBLES.some(item => item.project_id === projectId && item.user_id === CURRENT_USER_ID);
+}
+
+function canEditProject(project) {
+  return !!project && (CURRENT_IS_ADMIN || project.created_by === CURRENT_USER_ID || isCurrentUserResponsible(project.id));
+}
+
+function renderProjectNotices() {
+  const container = document.getElementById('project-notices');
+  if (!container) return;
+  if (!CURRENT_USER_ID) {
+    container.innerHTML = '';
+    container.classList.add('hidden');
+    return;
+  }
+
+  const assignedProjects = DATA.projects.filter(project => isCurrentUserResponsible(project.id));
+  const unseenProjects = assignedProjects.filter(project => !PROJECT_VIEWED_IDS.includes(project.id));
+  const urgentProjects = assignedProjects.filter(project => project.situacao === 'ATENÇÃO' || project.situacao === 'ATRASADO');
+  const unseenNotice = unseenProjects.length
+    ? '<section class="rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sky-950"><p class="text-sm font-semibold">Você tem ' + unseenProjects.length + (unseenProjects.length === 1 ? ' projeto em sua responsabilidade.' : ' projetos em sua responsabilidade.') + '</p><div class="mt-2 flex flex-wrap gap-2">' + unseenProjects.map(project => '<button onclick="openModal(' + inlineJsArgument(project.id) + ')" class="rounded-md border border-sky-200 bg-white px-3 py-1.5 text-left text-sm font-medium text-sky-900 hover:bg-sky-100">' + escapeHtml(project.id) + ' · ' + escapeHtml(project.nome) + '</button>').join('') + '</div></section>'
+    : '';
+  const urgentNotice = urgentProjects.length
+    ? '<section class="rounded-lg border-2 ' + (urgentProjects.some(project => project.situacao === 'ATRASADO') ? 'border-red-300 bg-red-50 text-red-950' : 'border-amber-300 bg-amber-50 text-amber-950') + ' px-4 py-3"><p class="text-sm font-bold">' + urgentProjects.length + (urgentProjects.length === 1 ? ' projeto exige atenção.' : ' projetos exigem atenção.') + '</p><div class="mt-2 flex flex-wrap gap-2">' + urgentProjects.map(project => '<button onclick="openModal(' + inlineJsArgument(project.id) + ')" class="rounded-md border ' + (project.situacao === 'ATRASADO' ? 'border-red-200' : 'border-amber-200') + ' bg-white px-3 py-1.5 text-left text-sm font-medium hover:bg-white/70">' + escapeHtml(project.id) + ' · ' + escapeHtml(project.nome) + ' · ' + escapeHtml(project.situacao) + '</button>').join('') + '</div></section>'
+    : '';
+  container.innerHTML = unseenNotice + urgentNotice;
+  container.classList.toggle('hidden', !unseenProjects.length && !urgentProjects.length);
+}
+
+async function markProjectViewed(projectId) {
+  if (!isCurrentUserResponsible(projectId) || PROJECT_VIEWED_IDS.includes(projectId)) return;
+  const { error } = await appApiClient.from('project_views').insert({ project_id: projectId });
+  if (error) {
+    console.error('Erro ao registrar visualização do projeto:', error);
+    return;
+  }
+  PROJECT_VIEWED_IDS.push(projectId);
+  renderProjectNotices();
 }
 
 function renderProjectCard(p) {
@@ -788,15 +858,18 @@ function openModal(id) {
   currentProjectId = id;
   const p = DATA.projects.find(x => x.id === id);
   if (!p) return;
+  markProjectViewed(id);
+  const canEdit = canEditProject(p);
   projectVersionAtOpen = p.updated_at; // Guarda a versão para concorrência
   const hist = DATA.history.filter(h => h.projeto_id === id).sort((a,b) => (b.data_evento || b.data || '').localeCompare(a.data_evento || a.data || ''));
 
   document.getElementById('modal-id').textContent = p.id;
   document.getElementById('modal-nome').textContent = p.nome;
-  document.getElementById('modal-edit-project').classList.toggle('hidden', !CURRENT_IS_ADMIN);
-  document.getElementById('modal-edit-project').classList.toggle('flex', CURRENT_IS_ADMIN);
+  document.getElementById('modal-edit-project').classList.toggle('hidden', !canEdit);
+  document.getElementById('modal-edit-project').classList.toggle('flex', canEdit);
   document.getElementById('modal-delete-project').classList.toggle('hidden', !CURRENT_IS_ADMIN);
   document.getElementById('modal-delete-project').classList.toggle('flex', CURRENT_IS_ADMIN);
+  document.getElementById('modal-add-update').classList.toggle('hidden', !canEdit);
   const sitEl = document.getElementById('modal-situacao');
   sitEl.innerHTML = badge(situacaoBadge(p.situacao), p.situacao);
 
@@ -858,6 +931,10 @@ function openModal(id) {
     (p.beneficios ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Benefícios</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.beneficios) + '</p></div>' : '') +
     '<div><p class="text-xs font-medium text-slate-500 mb-3">Atividades do Projeto (' + hist.length + ')</p>' + histHtml + '</div>';
 
+  if (!canEdit) {
+    document.querySelectorAll('#modal-body button[onclick^="openUpdateForm"], #modal-body button[onclick^="deleteUpdate"]').forEach(button => button.remove());
+  }
+
   document.getElementById('modal').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
 }
@@ -871,6 +948,7 @@ function closeModal() {
 function openUpdateForm(historyId = null) {
   if (!currentProjectId) return;
   const p = DATA.projects.find(x => x.id === currentProjectId);
+  if (!canEditProject(p)) return showToast('Somente o criador, responsáveis ou administradores podem manter este projeto');
   updateTasks = [];
   document.getElementById('upd-projeto-id').value = currentProjectId;
   document.getElementById('upd-projeto-nome').textContent = p.id + ' · ' + p.nome;
@@ -1092,7 +1170,7 @@ async function saveProjectResponsibles(projectId, selectedIds) {
 }
 
 function openNewProjectModal() {
-  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem criar projetos');
+  if (!CURRENT_USER_ID) return showToast('Entre no sistema para criar projetos');
   projectIdAtOpen = null;
   document.getElementById('form-project-title').textContent = 'Novo Projeto';
   document.getElementById('proj-mode').value = 'new';
@@ -1113,10 +1191,10 @@ function openNewProjectModal() {
 }
 
 function openEditProject() {
-  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem editar projetos');
   if (!currentProjectId) return;
   const p = DATA.projects.find(x => x.id === currentProjectId);
   if (!p) return;
+  if (!canEditProject(p)) return showToast('Somente o criador, responsáveis ou administradores podem editar projetos');
   projectIdAtOpen = p.id;
   document.getElementById('form-project-title').textContent = 'Editar Projeto';
   document.getElementById('proj-mode').value = 'edit';
@@ -1149,10 +1227,12 @@ async function saveProject(e) {
     : document.getElementById('proj-id').value.trim().toUpperCase();
   document.getElementById('proj-id').value = id;
   if (!id) return;
-  if (!CURRENT_IS_ADMIN) return showToast('Somente administradores podem criar ou editar projetos');
+  const originalProject = mode === 'edit' ? DATA.projects.find(project => project.id === originalId) : null;
+  if (mode === 'new' && !CURRENT_USER_ID) return showToast('Entre no sistema para criar projetos');
+  if (mode === 'edit' && !canEditProject(originalProject)) return showToast('Somente o criador, responsáveis ou administradores podem editar projetos');
 
-  const responsibleIds = selectedResponsibleIds();
-  if (!responsibleIds.length) return alert('Selecione ao menos um responsável cadastrado.');
+  const responsibleIds = CURRENT_IS_ADMIN ? selectedResponsibleIds() : mode === 'new' ? [CURRENT_USER_ID] : [];
+  if (CURRENT_IS_ADMIN && !responsibleIds.length) return alert('Selecione ao menos um responsável cadastrado.');
 
   if (mode === 'new' && DATA.projects.some(p => p.id === id)) {
     alert('Já existe um projeto com este ID.');
@@ -1171,6 +1251,7 @@ async function saveProject(e) {
     inicio: document.getElementById('proj-inicio').value || null,
     fim: document.getElementById('proj-fim').value || null,
     status: document.getElementById('proj-status').value,
+    responsible_ids: responsibleIds,
   };
 
   try {
