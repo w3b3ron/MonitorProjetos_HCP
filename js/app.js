@@ -727,11 +727,43 @@ function renderDashboard() {
     '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="w-full text-left p-3 rounded-xl hover:bg-slate-50 border border-slate-100 transition"><div class="flex items-center justify-between gap-2"><span class="font-mono text-xs text-brand-600">' + escapeHtml(p.id) + '</span>' + badge(statusBadge(p.status), p.status || '—') + '</div><p class="text-sm text-slate-700 mt-1 line-clamp-1">' + escapeHtml(p.nome) + '</p><div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div></button>'
   ).join('') : '<p class="text-sm text-slate-400">Nenhum projeto em execução no momento.</p>';
 
-  const alertas = projects.filter(p => isCurrentUserResponsible(p.id) && (p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO'));
-  document.getElementById('alertas').innerHTML = alertas.length ? alertas.map(p =>
-    '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="text-left p-3 rounded-xl border ' + (p.situacao==='ATENÇÃO'|| (p.dias_restantes!==null && p.dias_restantes<=3) ? 'border-amber-200 bg-amber-50' : 'border-slate-100 bg-slate-50') + ' hover:shadow-sm transition"><div class="flex items-center gap-2 mb-1"><span class="font-mono text-xs font-semibold text-brand-700">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div><p class="text-sm text-slate-700 line-clamp-1">' + escapeHtml(p.nome) + '</p><p class="text-xs text-slate-500 mt-1">Fim: ' + escapeHtml(formatDate(p.fim)) + ' · ' + (p.dias_restantes !== null ? escapeHtml(p.dias_restantes) + ' dias restantes' : 'Sem data') + '</p></button>'
-  ).join('') : '<p class="text-sm text-slate-400 col-span-2">Nenhum alerta no momento. Tudo sob controle!</p>';
+  renderPortfolioAlerts(projects);
   renderProjectNotices();
+}
+
+function renderPortfolioAlerts(projects) {
+  const alerts = projects.filter(project => project.situacao === 'ATENÇÃO' || project.situacao === 'ATRASADO');
+  const overdueCount = alerts.filter(project => project.situacao === 'ATRASADO').length;
+  const attentionCount = alerts.length - overdueCount;
+  document.getElementById('portfolio-alert-summary').innerHTML =
+    '<span class="rounded-full bg-red-100 px-2 py-1 text-xs font-medium text-red-800">' + overdueCount + (overdueCount === 1 ? ' atrasado' : ' atrasados') + '</span>' +
+    '<span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">' + attentionCount + ' em atenção</span>';
+  document.getElementById('alertas').innerHTML = alerts.length
+    ? alerts.map(renderPortfolioAlertCard).join('')
+    : '<p class="text-sm text-slate-400">Nenhum projeto atrasado ou em atenção.</p>';
+}
+
+function renderPortfolioAlertCard(project) {
+  const pendingTasks = DATA.history.reduce((count, update) => {
+    if (update.projeto_id !== project.id || !Array.isArray(update.tarefas)) return count;
+    return count + update.tarefas.filter(task => !task.concluida).length;
+  }, 0);
+  const overdue = project.situacao === 'ATRASADO';
+  const cardStyle = overdue ? 'border-red-200 bg-red-50/60 hover:border-red-300' : 'border-amber-200 bg-amber-50/60 hover:border-amber-300';
+  const deadline = project.dias_restantes === null
+    ? 'Sem prazo definido'
+    : project.dias_restantes < 0
+      ? 'Atrasado há ' + Math.abs(project.dias_restantes) + (Math.abs(project.dias_restantes) === 1 ? ' dia' : ' dias')
+      : project.dias_restantes === 0 ? 'Vence hoje' : 'Vence em ' + project.dias_restantes + (project.dias_restantes === 1 ? ' dia' : ' dias');
+
+  return '<button type="button" onclick="openModal(' + inlineJsArgument(project.id) + ')" class="w-full min-w-0 rounded-lg border p-3 text-left transition hover:shadow-sm ' + cardStyle + '">' +
+    '<div class="mb-2 flex items-start justify-between gap-2"><span class="rounded bg-white/80 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700">' + escapeHtml(project.id) + '</span>' + badge(situacaoBadge(project.situacao), project.situacao) + '</div>' +
+    '<h4 class="mb-2 line-clamp-2 text-sm font-semibold leading-snug text-slate-800">' + escapeHtml(project.nome) + '</h4>' +
+    '<div class="mb-2 flex flex-wrap gap-1.5">' + badge('bg-sky-100 text-sky-800', projectType(project)) + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') + badge(statusBadge(project.status), project.status || '—') + '</div>' +
+    (pendingTasks ? '<div class="mb-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</div>' : '') +
+    '<p class="truncate text-xs text-slate-600"><span class="font-medium text-slate-700">Resp:</span> ' + escapeHtml(project.responsavel || '—') + '</p>' +
+    '<p class="mt-1 text-xs font-medium ' + (overdue ? 'text-red-700' : 'text-amber-700') + '">Fim: ' + escapeHtml(formatDate(project.fim)) + ' · ' + escapeHtml(deadline) + '</p>' +
+    '</button>';
 }
 
 function isCurrentUserResponsible(projectId) {
