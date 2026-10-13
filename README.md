@@ -25,6 +25,8 @@ Essa prática reduz riscos, evita inconsistências e permite que o ambiente seja
 
 A API e o banco não são publicados diretamente na rede. O acesso para usuários é feito pela porta do frontend configurada no compose.
 
+As instruções deste README e de `docker_deploy.md` usam Docker Compose. Para um servidor Linux sem Docker, consulte [deploy_sem_docker.md](deploy_sem_docker.md); nesse cenário, a API precisa receber as variáveis de ambiente por `systemd`, e o Nginx deve servir apenas o frontend e encaminhar `/api/` para a API local.
+
 ## Requisitos
 
 - Docker Engine e Docker Compose v2
@@ -267,6 +269,8 @@ docker compose cp ./migration_data api:/tmp/
 docker compose exec api python -m api.import_data /tmp/migration_data
 ```
 
+Os cabeçalhos esperados e os limites para reexecutar o importador estão descritos em [api_implementation_guide.md](api_implementation_guide.md). Para executar sem Docker, consulte a seção de importação em [deploy_sem_docker.md](deploy_sem_docker.md).
+
 Observações:
 
 - esse processo deve ser realizado com cuidado
@@ -315,3 +319,4 @@ Para a implantação inicial da instituição, a melhor prática é:
 ## Documentação complementar
 
 Consulte [docker_deploy.md](docker_deploy.md) para detalhes de implantação, rede, HTTPS e cuidados operacionais.
+Para instalação em servidor Linux sem Docker, consulte [deploy_sem_docker.md](deploy_sem_docker.md).

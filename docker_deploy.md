@@ -32,7 +32,7 @@ docker compose cp ./migration_data api:/tmp/
 docker compose exec api python -m api.import_data /tmp/migration_data
 ```
 
-O importador faz upsert das linhas e mapeia IDs de usuários por e-mail quando necessário. Faça backup e ensaie a importação em uma instância vazia antes da virada. Senhas, sessões, funções e tokens do sistema anterior não são transferidos. Configure SMTP, envie redefinições de senha e valide contagens, acessos e vínculos antes de liberar o endereço.
+O importador associa perfis/projetos por ID (perfis também por e-mail), ignora unidades e vínculos já existentes e mapeia IDs de usuários por e-mail quando necessário. Ele não é totalmente idempotente: registros de histórico sem `id` numérico podem ser duplicados ao reexecutar a importação. Faça backup e ensaie em uma instância separada antes da virada; valide os cabeçalhos CSV descritos em `api_implementation_guide.md`. Senhas, sessões e tokens do sistema anterior não são transferidos. Configure SMTP, envie redefinições de senha e valide contagens, acessos e vínculos antes de liberar o endereço.
 
 ## Rede e HTTPS
 
@@ -49,3 +49,5 @@ Configure `APP_PUBLIC_URL` com o endereço HTTPS público e `SMTP_HOST`, `SMTP_P
 - `.env`, exports CSV e backups contêm informações sensíveis; não os envie ao Git.
 
 Consulte `README.md` para o fluxo de execução e importação.
+
+Este documento cobre exclusivamente a implantação via Docker Compose. Para servidor Linux sem Docker, consulte [deploy_sem_docker.md](deploy_sem_docker.md).
