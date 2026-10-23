@@ -1596,6 +1596,13 @@ function printReport() {
 function renderReportContent(projects) {
   const container = document.getElementById('report-content');
   
+  // Recalculate metrics for each project using client-side data
+  projects.forEach(p => { 
+    if (!p.pct && !p.dias_restantes) recalculateProject(p); 
+    // ensure responsavel fallback
+    if (!p.responsavel) p.responsavel = 'A definir';
+  });
+  
   const summaryHtml = renderReportSummary(projects);
   const projectsHtml = projects.map(p => renderProjectReportCard(p)).join('');
   

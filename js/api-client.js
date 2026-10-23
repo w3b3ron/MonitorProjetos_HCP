@@ -156,6 +156,11 @@ class ApiTableQuery {
 }
 
 const apiClient = {
+  apiBaseUrl: API_BASE_URL,
+  async get(path) {
+    const data = await apiRequest(path);
+    return { data };
+  },
   from(table) { return new ApiTableQuery(table); },
   async rpc(name, args) {
     try {
