@@ -1513,6 +1513,8 @@ function switchView(view) {
   document.getElementById('view-projects').classList.toggle('hidden', view !== 'projects');
   const cronEl = document.getElementById('view-cronograma');
   if (cronEl) cronEl.classList.toggle('hidden', view !== 'cronograma');
+  const reportEl = document.getElementById('view-relatorio');
+  if (reportEl) reportEl.classList.toggle('hidden', view !== 'relatorio');
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.remove('bg-brand-600','text-white');
     b.classList.add('text-slate-300','hover:bg-slate-800');
@@ -1528,14 +1530,162 @@ function switchView(view) {
     mCron.classList.toggle('text-brand-600', view==='cronograma');
     mCron.classList.toggle('text-slate-400', view!=='cronograma');
   }
+  const mReport = document.getElementById('mnav-relatorio');
+  if (mReport) {
+    mReport.classList.toggle('text-brand-600', view==='relatorio');
+    mReport.classList.toggle('text-slate-400', view!=='relatorio');
+  }
   if (view === 'projects') filterProjects();
   if (view === 'cronograma') renderGantt();
 }
 
-function init() {
-  recalculateAll();
-  renderDashboard();
-  filterProjects();
+function generateReport() {
+  const btn = document.getElementById('btn-generate-report');
+  const reportContent = document.getElementById('report-content');
+  const reportLoading = document.getElementById('report-loading');
+  const reportEmpty = document.getElementById('report-empty');
+  const btnDownload = document.getElementById('btn-download-report');
+  const btnPrint = document.getElementById('btn-print-report');
+  const stats = document.getElementById('report-stats');
+  
+  btn.disabled = true;
+  reportLoading.classList.remove('hidden');
+  reportContent.classList.add('hidden');
+  reportEmpty.classList.add('hidden');
+  stats.classList.add('hidden');
+  
+  appApiClient.get('/reports/consolidated')
+    .then(({ data }) => {
+      if (!data || !data.rows || data.rows.length === 0) {
+        reportLoading.classList.add('hidden');
+        reportEmpty.classList.remove('hidden');
+        return;
+      }
+      
+      const reportData = data;
+      document.getElementById('report-total-projects').textContent = reportData.total + ' projetos';
+      document.getElementById('report-generated-at').textContent = new Date(reportData.generated_at).toLocaleString('pt-BR');
+      
+      renderReportContent(reportData.rows);
+      reportLoading.classList.add('hidden');
+      reportContent.classList.remove('hidden');
+      stats.classList.remove('hidden');
+      btnDownload.classList.remove('hidden');
+      btnPrint.classList.remove('hidden');
+      btn.disabled = false;
+    })
+    .catch((e) => {
+      console.error('Erro ao gerar relatório:', e);
+      reportLoading.classList.add('hidden');
+      showToast('Erro ao gerar relatório');
+      btn.disabled = false;
+    });
+}
+
+function downloadReport() {
+  const a = document.createElement('a');
+  a.href = appApiClient.apiBaseUrl + '/reports/consolidated?format=xlsx';
+  a.download = 'relatorio_consolidado_' + todayISO() + '.xlsx';
+  a.click();
+}
+
+function printReport() {
+  window.print();
+}
+
+function renderReportContent(projects) {
+  const container = document.getElementById('report-content');
+  
+  const summaryHtml = renderReportSummary(projects);
+  const projectsHtml = projects.map(p => renderProjectReportCard(p)).join('');
+  
+  container.innerHTML = `
+    <div class="print-section">
+      <div class="mb-8 text-center border-b-2 border-brand-600 pb-4">
+        <img src="hcp-gestao-logo.png" alt="HCP Gestão" class="h-12 w-auto mx-auto mb-2 opacity-80">
+        <h2 class="text-3xl font-bold text-slate-900">Relatório Consolidado de Projetos</h2>
+        <p class="text-slate-600 mt-1">HCP - Monitoramento de Projetos de TI e Infraestrutura Hospitalar</p>
+        <p class="text-sm text-slate-500 mt-2">Gerado em ${new Date().toLocaleString('pt-BR')}</p>
+      </div>
+      
+      <div class="report-summary mb-8">
+        ${summaryHtml}
+      </div>
+      
+      <div class="space-y-6">
+        ${projectsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderReportSummary(projects) {
+  const total = projects.length;
+  const byStatus = projects.reduce((acc, p) => { acc[p.status] = (acc[p.status] || 0) + 1; return acc; }, {});
+  const byPriority = projects.reduce((acc, p) => { acc[p.prioridade] = (acc[p.prioridade] || 0) + 1; return acc; }, {});
+  const completed = projects.filter(p => p.status === 'Concluído').length;
+  const inProgress = projects.filter(p => p.status === 'Em andamento').length;
+  
+  return `
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      <div class="bg-slate-50 rounded-xl p-4 border border-slate-200">
+        <p class="text-xs text-slate-600 font-medium">TOTAL DE PROJETOS</p>
+        <p class="text-3xl font-bold text-slate-900 mt-1">${total}</p>
+      </div>
+      <div class="bg-emerald-50 rounded-xl p-4 border border-emerald-200">
+        <p class="text-xs text-emerald-700 font-medium">CONCLUÍDOS</p>
+        <p class="text-3xl font-bold text-emerald-900 mt-1">${completed}</p>
+      </div>
+      <div class="bg-brand-50 rounded-xl p-4 border border-brand-200">
+        <p class="text-xs text-brand-700 font-medium">EM ANDAMENTO</p>
+        <p class="text-3xl font-bold text-brand-900 mt-1">${inProgress}</p>
+      </div>
+      <div class="bg-amber-50 rounded-xl p-4 border border-amber-200">
+        <p class="text-xs text-amber-700 font-medium">PENDENTES</p>
+        <p class="text-3xl font-bold text-amber-900 mt-1">${total - completed - inProgress}</p>
+      </div>
+    </div>
+  `;
+}
+
+function renderProjectReportCard(project) {
+  const projectHist = DATA.history.filter(h => h.projeto_id === project.id);
+  const latestHist = projectHist.length > 0 
+    ? projectHist.sort((a,b) => new Date(b.data_evento) - new Date(a.data_evento))[0]
+    : null;
+  const startDate = formatDate(project.inicio);
+  const endDate = formatDate(project.fim);
+  const daysLeft = project.dias_restantes;
+  const resp = escapeHtml(project.responsavel || 'A definir');
+  const prog = formatPct(project.pct || 0);
+  const prioridadeIcon = project.prioridade === 'Alta' ? '🔴' : project.prioridade === 'Média' ? '🟡' : '🟢';
+  const statusBadge = project.status === 'Concluído' ? 'bg-[#e2f0d9] text-[#385723]' : project.status === 'Em andamento' ? 'bg-[#fff2cc] text-[#7f6000]' : 'bg-slate-100 text-slate-700';
+
+  return `
+    <div class="bg-[#f8fafc] rounded-xl border border-slate-200 p-6 mb-6 break-inside-avoid">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <h3 class="text-xl font-bold text-[#1e3a5f]">${escapeHtml(project.nome)} <span class="text-slate-500 text-base font-normal">${escapeHtml(project.id)}</span></h3>
+          <p class="text-sm text-slate-600 mt-1">${escapeHtml(project.escopo || '')}</p>
+        </div>
+        <span class="px-3 py-1 rounded-full text-xs font-medium ${statusBadge}">${prioridadeIcon} ${escapeHtml(project.prioridade || '')} • ${escapeHtml(project.status)}</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+        <div class="space-y-2">
+          <p><strong>Tipo:</strong> ${escapeHtml(project.tipo || '')}</p>
+          <p><strong>Responsável:</strong> ${resp}</p>
+          <p><strong>Período:</strong> ${startDate} a ${endDate}</p>
+          <p><strong>Dias restantes:</strong> ${daysLeft !== null ? daysLeft + ' dias' : 'Em planejamento'}</p>
+        </div>
+        <div class="space-y-2">
+          <p><strong>Progresso:</strong> ${prog}</p>
+          <p><strong>Marcos recentes:</strong> ${projectHist.slice(0,3).map(h=> `${formatDate(h.data_evento)} ${escapeHtml(h.descricao.substring(0,60))}`).join(' • ') || 'Sem registros'}</p>
+          <p class="mt-2"><strong>Impedimento:</strong> <span class="text-[#c65911]">${latestHist && latestHist.relacao ? escapeHtml(latestHist.relacao) : 'Nenhum'}</span></p>
+          <p><strong>Próximos passos:</strong> ${latestHist && latestHist.proxima_acao ? escapeHtml(latestHist.proxima_acao) : 'Não informado'}</p>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 document.addEventListener('keydown', e => {

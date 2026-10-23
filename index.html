@@ -95,6 +95,7 @@
           <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium bg-brand-600 text-white">Dashboard</button>
           <button onclick="switchView('projects')" id="nav-projects" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Projetos</button>
           <button onclick="switchView('cronograma')" id="nav-cronograma" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Cronograma</button>
+          <button onclick="switchView('relatorio')" id="nav-relatorio" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Relatório</button>
           <button onclick="openPasswordModal()" id="btn-change-password" class="hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Minha senha</button>
           <button onclick="handleLogout()" class="hidden md:flex px-3 py-1.5 rounded-lg text-sm font-medium text-red-400 hover:bg-red-900/30 transition items-center gap-1">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V17a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
@@ -235,6 +236,50 @@
       <p class="text-xs text-slate-400 text-center" id="gantt-count"></p>
     </section>
 
+    <!-- ========== VIEW: RELATÓRIO CONSOLIDADO ========== -->
+    <section id="view-relatorio" class="view hidden">
+      <header class="mb-6">
+        <h1 class="text-2xl font-bold text-slate-800 flex items-center gap-2">
+          <svg class="w-6 h-6 text-brand-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          Relatório Consolidado de Projetos
+        </h1>
+        <p class="text-slate-500 text-sm mt-1">Visão gerencial completa do portfólio de projetos para tomada de decisão</p>
+      </header>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5" id="report-controls">
+        <div class="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between mb-5">
+          <div class="flex flex-wrap gap-3">
+            <button onclick="generateReport()" id="btn-generate-report" class="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-medium transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              Gerar Relatório
+            </button>
+            <button onclick="downloadReport()" id="btn-download-report" class="hidden flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              Baixar XLSX
+            </button>
+            <button onclick="printReport()" id="btn-print-report" class="hidden flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white font-medium transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+              Imprimir / PDF
+            </button>
+          </div>
+          <div class="flex items-center gap-2 text-sm text-slate-500">
+            <span id="report-stats" class="hidden">Gerado em: <span id="report-generated-at"></span> · <span id="report-total-projects"></span> projetos</span>
+          </div>
+        </div>
+        <div id="report-content" class="hidden">
+          <!-- Conteúdo do relatório será renderizado aqui -->
+        </div>
+        <div id="report-loading" class="hidden flex items-center justify-center py-12">
+          <svg class="animate-spin h-8 w-8 text-brand-600" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+          <span class="ml-3 text-slate-600">Gerando relatório...</span>
+        </div>
+        <div id="report-empty" class="hidden text-center py-12">
+          <svg class="w-16 h-16 mx-auto text-slate-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <p class="text-slate-500">Nenhum projeto encontrado. Cadastre projetos para gerar o relatório.</p>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="border-t border-slate-200/70 bg-white/70">
@@ -258,6 +303,10 @@
       <button onclick="switchView('cronograma')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-cronograma" aria-label="Cronograma">
         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
         <span class="text-[9px] font-medium">Cronograma</span>
+      </button>
+      <button onclick="switchView('relatorio')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-relatorio" aria-label="Relatório">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <span class="text-[9px] font-medium">Relatório</span>
       </button>
       <button onclick="openNewProjectModal()" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" aria-label="Novo projeto">
         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>

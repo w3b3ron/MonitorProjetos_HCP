@@ -8,10 +8,13 @@ from email.message import EmailMessage
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
+from datetime import date, datetime, timezone
+from io import BytesIO
 
 from .database import get_db
 from .models import History, Project, ProjectResponsible, ProjectView, Unit, User
@@ -204,6 +207,54 @@ def get_history(project_id: str | None = None, db: Session = Depends(get_db), _:
     if project_id:
         query = query.where(History.projeto_id == project_id)
     return [history_dict(item) for item in db.scalars(query).all()]
+def _consolidated_report_rows(db: Session) -> list[dict]:
+    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.unit_nome, Project.nome)).all()
+    rows: list[dict] = []
+    for project in projects:
+        item = project_dict(project)
+        names = [assignment.user.full_name or assignment.user.email for assignment in project.responsibles]
+        item["responsavel"] = ", ".join(names) if names else ""
+        rows.append(item)
+    return rows
+
+
+@router.get("/reports/consolidated")
+def get_consolidated_report(
+    format: str = Query("json", pattern="^(json|xlsx)$"),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    rows = _consolidated_report_rows(db)
+    if format == "xlsx":
+        buffer = BytesIO()
+        headers = list(rows[0].keys()) if rows else ["id", "nome"]
+        worksheet_rows = [headers] + [[row.get(header, "") for header in headers] for row in rows]
+        xlsx_data = _build_xlsx(worksheet_rows, sheet_name="Consolidado")
+        buffer.write(xlsx_data)
+        buffer.seek(0)
+        filename = f"relatorio_consolidado_{date.today().isoformat()}.xlsx"
+        return StreamingResponse(
+            buffer,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "total": len(rows), "rows": rows}
+
+
+def _build_xlsx(rows: list[list], sheet_name: str = "Sheet1") -> bytes:
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:  # pragma: no cover
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="openpyxl is required for xlsx export") from exc
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = sheet_name
+    for row in rows:
+        sheet.append(row)
+    stream = BytesIO()
+    workbook.save(stream)
+    return stream.getvalue()
 
 @router.get("/units")
 def get_units(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
