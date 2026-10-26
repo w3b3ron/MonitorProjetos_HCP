@@ -208,7 +208,7 @@ def get_history(project_id: str | None = None, db: Session = Depends(get_db), _:
         query = query.where(History.projeto_id == project_id)
     return [history_dict(item) for item in db.scalars(query).all()]
 def _consolidated_report_rows(db: Session) -> list[dict]:
-    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.unit_nome, Project.nome)).all()
+    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.unidades, Project.nome)).all()
     rows: list[dict] = []
     for project in projects:
         item = project_dict(project)

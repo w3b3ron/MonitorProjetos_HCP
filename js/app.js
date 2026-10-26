@@ -59,6 +59,14 @@ async function loadData() {
   init();
 }
 
+function init() {
+  recalculateAll();
+  renderDashboard();
+  renderUnitOptions();
+  renderUnitList();
+  filterProjects();
+}
+
 function recalculateProject(p) {
   const hist = DATA.history.filter(h => h.projeto_id === p.id);
   if (hist.length === 0) {
