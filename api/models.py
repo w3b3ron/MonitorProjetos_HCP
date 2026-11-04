@@ -54,6 +54,8 @@ class History(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     projeto_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     data_evento: Mapped[date] = mapped_column(Date, default=date.today)
+    inicio: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fim: Mapped[date | None] = mapped_column(Date, nullable=True)
     autor: Mapped[str] = mapped_column(String(200), default="")
     descricao: Mapped[str] = mapped_column(Text, default="")
     proxima_acao: Mapped[str] = mapped_column(Text, default="")

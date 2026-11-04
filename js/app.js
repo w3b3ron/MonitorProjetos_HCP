@@ -89,21 +89,106 @@ function recalculateProject(p) {
     }, { completed: 0, units: 0 });
     p.pct = Math.round((progress.completed / progress.units) * 10000) / 10000;
   }
-  const today = new Date(); today.setHours(0,0,0,0);
+  const today = localTodayStart();
+  // Atividades com início e fim também contam para o prazo do projeto.
+  const alerts = p.pct >= 1 ? { late: [], soon: [] } : projectActivityAlerts(p.id, today);
+  const hasLateActivity = alerts.late.length > 0;
+  const hasSoonActivity = alerts.soon.length > 0;
+  p.atividades_atrasadas = alerts.late.length;
+  p.atividades_atencao = alerts.soon.length;
+  p.alerta_atividade = hasLateActivity
+    ? { tipo: 'atrasada', ...alerts.late[0] }
+    : hasSoonActivity ? { tipo: 'atencao', ...alerts.soon[0] } : null;
+
   if (!p.inicio || !p.fim) {
     p.dias_restantes = null;
-    p.situacao = p.pct >= 1 ? 'CONCLUÍDO' : 'PENDENTE CADASTRO';
     p.duracao = null;
+    if (p.pct >= 1) p.situacao = 'CONCLUÍDO';
+    else if (hasLateActivity) p.situacao = 'ATRASADO';
+    else if (hasSoonActivity) p.situacao = 'ATENÇÃO';
+    else p.situacao = 'PENDENTE CADASTRO';
   } else {
     const fim = new Date(p.fim + 'T00:00:00');
     const ini = new Date(p.inicio + 'T00:00:00');
     p.duracao = Math.round((fim - ini) / 86400000);
     p.dias_restantes = Math.round((fim - today) / 86400000);
     if (p.pct >= 1) p.situacao = 'CONCLUÍDO';
-    else if (p.dias_restantes < 0) p.situacao = 'ATRASADO';
-    else if (p.dias_restantes <= 3) p.situacao = 'ATENÇÃO';
+    else if (p.dias_restantes < 0 || hasLateActivity) p.situacao = 'ATRASADO';
+    else if (p.dias_restantes <= ATTENTION_DAYS || hasSoonActivity) p.situacao = 'ATENÇÃO';
     else p.situacao = 'NO PRAZO';
   }
+}
+
+const ATTENTION_DAYS = 3;
+
+function localTodayStart() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today;
+}
+
+// Uma atividade está concluída quando foi marcada como "Concluído" ou quando todas as suas tarefas foram feitas.
+function isActivityDone(activity) {
+  if (activity.status_apos === 'Concluído') return true;
+  const tasks = Array.isArray(activity.tarefas)
+    ? activity.tarefas.filter(task => task && typeof task.texto === 'string' && task.texto.trim())
+    : [];
+  return tasks.length > 0 && tasks.every(task => task.concluida);
+}
+
+// Situação do prazo de uma atividade. Retorna null quando ela não tem início e fim.
+// estado: concluida | atrasada | atencao | andamento | futura
+function activityDeadlineState(activity, today = localTodayStart()) {
+  if (!activity || !activity.inicio || !activity.fim) return null;
+  const ini = new Date(activity.inicio + 'T00:00:00');
+  const fim = new Date(activity.fim + 'T00:00:00');
+  if (isNaN(ini) || isNaN(fim)) return null;
+  const dias = Math.round((fim - today) / 86400000);
+  let estado;
+  if (isActivityDone(activity)) estado = 'concluida';
+  else if (dias < 0) estado = 'atrasada';
+  else if (dias <= ATTENTION_DAYS) estado = 'atencao';
+  else if (ini <= today) estado = 'andamento';
+  else estado = 'futura';
+  return { estado, dias_restantes: dias };
+}
+
+function projectActivityAlerts(projectId, today = localTodayStart()) {
+  const late = [];
+  const soon = [];
+  DATA.history.forEach(activity => {
+    if (activity.projeto_id !== projectId) return;
+    const state = activityDeadlineState(activity, today);
+    if (!state) return;
+    if (state.estado === 'atrasada') late.push({ activity, dias: state.dias_restantes });
+    else if (state.estado === 'atencao') soon.push({ activity, dias: state.dias_restantes });
+  });
+  late.sort((a, b) => a.dias - b.dias);
+  soon.sort((a, b) => a.dias - b.dias);
+  return { late, soon };
+}
+
+function pluralDays(n) { return n + (n === 1 ? ' dia' : ' dias'); }
+
+function activityDeadlineLabel(state) {
+  if (!state) return '';
+  if (state.estado === 'atrasada') return 'Atraso na atividade · venceu há ' + pluralDays(Math.abs(state.dias_restantes));
+  if (state.estado === 'atencao') return state.dias_restantes === 0 ? 'Atividade vence hoje' : 'Atividade vence em ' + pluralDays(state.dias_restantes);
+  return '';
+}
+
+function shortText(text, max = 60) {
+  const value = String(text || '').trim();
+  return value.length > max ? value.slice(0, max - 1).trimEnd() + '…' : value;
+}
+
+// Texto curto para cartões e alertas, ex.: "Atraso na atividade: «Entregar VMs» (venceu há 3 dias)".
+function projectActivityAlertText(project) {
+  const alert = project.alerta_atividade;
+  if (!alert) return '';
+  const name = '«' + shortText(alert.activity.descricao || alert.activity.atualizacao) + '»';
+  if (alert.tipo === 'atrasada') return 'Atraso na atividade: ' + name + ' (venceu há ' + pluralDays(Math.abs(alert.dias)) + ')';
+  return 'Atividade perto de vencer: ' + name + ' (' + (alert.dias === 0 ? 'vence hoje' : 'vence em ' + pluralDays(alert.dias)) + ')';
 }
 
 function recalculateAll() { DATA.projects.forEach(recalculateProject); }
@@ -771,6 +856,7 @@ function renderPortfolioAlertCard(project) {
     (pendingTasks ? '<div class="mb-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</div>' : '') +
     '<p class="truncate text-xs text-slate-600"><span class="font-medium text-slate-700">Resp:</span> ' + escapeHtml(project.responsavel || '—') + '</p>' +
     '<p class="mt-1 text-xs font-medium ' + (overdue ? 'text-red-700' : 'text-amber-700') + '">Fim: ' + escapeHtml(formatDate(project.fim)) + ' · ' + escapeHtml(deadline) + '</p>' +
+    (project.alerta_atividade ? '<p class="mt-1 text-xs font-medium ' + (project.alerta_atividade.tipo === 'atrasada' ? 'text-red-700' : 'text-amber-700') + '">' + escapeHtml(projectActivityAlertText(project)) + '</p>' : '') +
     '</button>';
 }
 
@@ -826,11 +912,15 @@ function renderProjectCard(p) {
   const pendingTasksIndicator = pendingTasks
     ? '<div class="mb-3 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</div>'
     : '';
+  const activityAlertIndicator = p.alerta_atividade
+    ? '<div class="mb-3 flex items-start gap-1.5 rounded-md border px-2 py-1 text-xs font-medium ' + (p.alerta_atividade.tipo === 'atrasada' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800') + '">' + escapeHtml(projectActivityAlertText(p)) + '</div>'
+    : '';
 
   return '<button type="button" onclick="openModal(' + inlineJsArgument(p.id) + ')" class="card-hover text-left rounded-2xl border shadow-sm p-5 ' + completedCardStyle + '">' +
   '<div class="flex items-start justify-between gap-2 mb-2"><span class="font-mono text-xs font-semibold text-brand-600 bg-brand-50 px-2 py-0.5 rounded">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div>' +
   '<h3 class="font-semibold text-slate-800 text-sm leading-snug mb-2 line-clamp-2">' + escapeHtml(p.nome) + '</h3>' +
   '<div class="flex flex-wrap gap-1.5 mb-3">' + badge('bg-sky-100 text-sky-800', projectType(p)) + ' ' + badge(prioridadeBadge(p.prioridade), p.prioridade || '—') + ' ' + badge(statusBadge(p.status), p.status || '—') + '</div>' +
+  activityAlertIndicator +
   pendingTasksIndicator +
   '<div class="space-y-1 text-xs text-slate-500 mb-3"><p><span class="font-medium text-slate-600">Resp:</span> ' + escapeHtml(p.responsavel||'—') + '</p><p><span class="font-medium text-slate-600">Unidades:</span> ' + escapeHtml(p.unidades||'—') + '</p><p>' + escapeHtml(formatDate(p.inicio)) + ' → ' + escapeHtml(formatDate(p.fim)) + (p.dias_restantes!==null ? ' · <span class="' + (p.dias_restantes<=3?'text-amber-600 font-medium':'') + '">' + escapeHtml(p.dias_restantes) + 'd</span>' : '') + '</p></div>' +
   '<div class="flex items-center gap-2"><div class="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' progress-bar rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div><span class="text-xs font-semibold text-slate-600 w-10 text-right">' + formatPct(p.pct) + '</span></div></button>';
@@ -924,6 +1014,10 @@ function openModal(id) {
       const tasksHtml = tasks.length
         ? `<div class="mt-2 border-t border-slate-200 pt-2"><p class="text-xs font-medium text-slate-500 mb-1">Tarefas (${completedTasks}/${tasks.length})</p><ul class="space-y-1">${tasks.map(task => `<li class="flex items-start gap-2 text-xs ${task.concluida ? 'text-slate-400 line-through' : 'text-slate-600'}"><span class="shrink-0">${task.concluida ? '✓' : '○'}</span><span>${escapeHtml(task.texto)}</span></li>`).join('')}</ul></div>`
         : '';
+      const deadlineState = activityDeadlineState(h);
+      const periodHtml = h.inicio && h.fim
+        ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"><span class="font-medium">Período:</span> ${escapeHtml(formatDate(h.inicio))} → ${escapeHtml(formatDate(h.fim))}${deadlineState && (deadlineState.estado === 'atrasada' || deadlineState.estado === 'atencao') ? ' ' + badge(deadlineState.estado === 'atrasada' ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800', activityDeadlineLabel(deadlineState)) : ''}</p>`
+        : '';
       histHtml += `
         <div class="relative pl-8 group">
           <div class="absolute left-0 top-1.5 w-6 h-6 rounded-full bg-white border-2 ${border} flex items-center justify-center">
@@ -946,6 +1040,7 @@ function openModal(id) {
               ${h.relacao ? `<span class="text-xs text-slate-400">${escapeHtml(h.relacao)}</span>` : ''}
             </div>
             <p class="text-sm text-slate-700">${escapeHtml(h.descricao || h.atualizacao || '')}</p>
+            ${periodHtml}
             ${h.proxima_acao ? `<p class="text-xs text-brand-600 mt-1.5"><span class="font-medium">Próxima:</span> ${escapeHtml(h.proxima_acao)}</p>` : ''}
             ${tasksHtml}
           </div>
@@ -958,7 +1053,12 @@ function openModal(id) {
     histHtml = '<p class="text-sm text-slate-400">Nenhuma atividade registrada ainda. Clique em "Registrar atividade" para começar.</p>';
   }
 
+  const activityAlertBanner = p.alerta_atividade
+    ? '<div class="rounded-xl border px-3 py-2 text-sm font-medium ' + (p.alerta_atividade.tipo === 'atrasada' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800') + '">' + escapeHtml(projectActivityAlertText(p)) + (p.atividades_atrasadas + p.atividades_atencao > 1 ? ' · mais ' + (p.atividades_atrasadas + p.atividades_atencao - 1) + (p.atividades_atrasadas + p.atividades_atencao - 1 === 1 ? ' atividade com prazo crítico' : ' atividades com prazo crítico') : '') + '</div>'
+    : '';
+
   document.getElementById('modal-body').innerHTML =
+    activityAlertBanner +
     '<div class="grid grid-cols-2 gap-3">' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Prioridade</p>' + badge(prioridadeBadge(p.prioridade), p.prioridade||'—') + '</div>' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Tipo</p>' + badge('bg-sky-100 text-sky-800', projectType(p)) + '</div>' +
@@ -999,6 +1099,8 @@ function openUpdateForm(historyId = null) {
     document.getElementById('form-update').querySelector('h3').textContent = 'Editar atividade';
     document.getElementById('upd-history-id').value = h.id;
     document.getElementById('upd-data').value = h.data_evento || h.data || '';
+    document.getElementById('upd-inicio').value = h.inicio || '';
+    document.getElementById('upd-fim').value = h.fim || '';
     document.getElementById('upd-autor').value = h.autor;
     document.getElementById('upd-texto').value = h.descricao || h.atualizacao || '';
     document.getElementById('upd-proxima').value = h.proxima_acao || '';
@@ -1009,6 +1111,8 @@ function openUpdateForm(historyId = null) {
     document.getElementById('form-update').querySelector('h3').textContent = 'Nova atividade';
     document.getElementById('upd-history-id').value = '';
     document.getElementById('upd-data').value = todayISO();
+    document.getElementById('upd-inicio').value = '';
+    document.getElementById('upd-fim').value = '';
     const currentUserName = USERS.find(user => user.id === CURRENT_USER_ID)?.full_name?.trim();
     document.getElementById('upd-autor').value = currentUserName || '';
     document.getElementById('upd-texto').value = '';
@@ -1017,9 +1121,18 @@ function openUpdateForm(historyId = null) {
     document.getElementById('upd-continuacao').checked = false;
   }
   document.getElementById('upd-task-input').value = '';
+  syncActivityDateLimits();
   renderUpdateTasks();
   document.getElementById('form-update').classList.remove('hidden');
 }
+
+// O fim da atividade não pode ser anterior ao início.
+function syncActivityDateLimits() {
+  const inicio = document.getElementById('upd-inicio').value;
+  document.getElementById('upd-fim').min = inicio || '';
+}
+
+document.getElementById('upd-inicio').addEventListener('change', syncActivityDateLimits);
 
 function normalizeUpdateTasks(tasks) {
   if (!Array.isArray(tasks)) return [];
@@ -1091,9 +1204,24 @@ async function saveUpdate(e) {
   const pid = document.getElementById('upd-projeto-id').value;
   const hid = document.getElementById('upd-history-id').value;
 
+  const inicio = document.getElementById('upd-inicio').value;
+  const fim = document.getElementById('upd-fim').value;
+  if (Boolean(inicio) !== Boolean(fim)) {
+    showToast('Informe o início e o fim da atividade, ou deixe os dois em branco');
+    document.getElementById(inicio ? 'upd-fim' : 'upd-inicio').focus();
+    return;
+  }
+  if (inicio && fim < inicio) {
+    showToast('O fim da atividade não pode ser anterior ao início');
+    document.getElementById('upd-fim').focus();
+    return;
+  }
+
   const item = {
     projeto_id: pid,
     data_evento: document.getElementById('upd-data').value,
+    inicio: inicio || null,
+    fim: fim || null,
     autor: document.getElementById('upd-autor').value.trim(),
     descricao: document.getElementById('upd-texto').value.trim(),
     proxima_acao: document.getElementById('upd-proxima').value.trim(),
@@ -1108,6 +1236,25 @@ async function saveUpdate(e) {
 
   if (!item.autor || !item.descricao) return;
 
+  // Atividade que termina depois do fim do projeto: o prazo do projeto precisa acompanhar.
+  const project = DATA.projects.find(x => x.id === pid);
+  let projectEndExtended = false;
+  if (item.fim && project?.fim && item.fim > project.fim) {
+    const extend = confirm(
+      'O fim da atividade (' + formatDate(item.fim) + ') é posterior ao fim do projeto (' + formatDate(project.fim) + ').\n\n' +
+      'Deseja atualizar o fim do projeto para ' + formatDate(item.fim) + ' e recalcular o prazo?\n\n' +
+      'OK: salva a atividade e ajusta o fim do projeto.\n' +
+      'Cancelar: volta para você ajustar a data da atividade.'
+    );
+    if (!extend) {
+      showToast('Ajuste o fim da atividade para até ' + formatDate(project.fim) + ' ou aceite a atualização do projeto');
+      document.getElementById('upd-fim').focus();
+      return;
+    }
+    item.atualizar_fim_projeto = true;
+    projectEndExtended = true;
+  }
+
   try {
     if (hid) {
       const { error } = await appApiClient.from('history').update(item).eq('id', hid);
@@ -1117,7 +1264,9 @@ async function saveUpdate(e) {
       if (error) throw error;
     }
 
-    showToast(hid ? 'Atividade atualizada' : 'Atividade registrada com sucesso');
+    showToast(projectEndExtended
+      ? 'Atividade salva e fim do projeto atualizado para ' + formatDate(item.fim)
+      : hid ? 'Atividade atualizada' : 'Atividade registrada com sucesso');
 
     await loadData();
     closeUpdateForm();
@@ -1379,6 +1528,43 @@ function daysBetween(a, b) {
   return Math.round((b - a) / 86400000);
 }
 
+let ganttExpanded = new Set();
+
+function ganttActivityColor(estado) {
+  return ({
+    concluida: 'bg-emerald-500',
+    atrasada: 'bg-red-500',
+    atencao: 'bg-amber-500',
+    andamento: 'bg-brand-500',
+    futura: 'bg-slate-400'
+  })[estado] || 'bg-slate-400';
+}
+
+// Atividades com início e fim, em ordem cronológica, agrupadas por projeto.
+function datedActivitiesByProject() {
+  const map = new Map();
+  DATA.history.forEach(activity => {
+    if (!activity.inicio || !activity.fim) return;
+    if (!map.has(activity.projeto_id)) map.set(activity.projeto_id, []);
+    map.get(activity.projeto_id).push(activity);
+  });
+  map.forEach(list => list.sort((a, b) => a.inicio.localeCompare(b.inicio) || a.fim.localeCompare(b.fim)));
+  return map;
+}
+
+function toggleGanttProject(projectId) {
+  if (ganttExpanded.has(projectId)) ganttExpanded.delete(projectId);
+  else ganttExpanded.add(projectId);
+  renderGantt();
+}
+
+function toggleAllGanttActivities() {
+  const ids = Array.from(datedActivitiesByProject().keys()).filter(id => DATA.projects.some(p => p.id === id));
+  const allOpen = ids.length > 0 && ids.every(id => ganttExpanded.has(id));
+  ganttExpanded = allOpen ? new Set() : new Set(ids);
+  renderGantt();
+}
+
 function ganttBarColor(p) {
   if (p.situacao === 'CONCLUÍDO') return { fill: 'bg-emerald-500', track: 'bg-emerald-100' };
   if (p.situacao === 'ATRASADO') return { fill: 'bg-red-400', track: 'bg-red-100' };
@@ -1407,12 +1593,25 @@ function renderGantt() {
     return;
   }
 
-  // Timeline range
+  const activitiesByProject = datedActivitiesByProject();
+  const toggleAllBtn = document.getElementById('gantt-toggle-all');
+  if (toggleAllBtn) {
+    const idsWithActivities = list.filter(p => activitiesByProject.has(p.id)).map(p => p.id);
+    toggleAllBtn.classList.toggle('hidden', idsWithActivities.length === 0);
+    toggleAllBtn.textContent = idsWithActivities.length && idsWithActivities.every(id => ganttExpanded.has(id))
+      ? 'Recolher atividades'
+      : 'Expandir atividades';
+  }
+
+  // Timeline range (projetos e atividades com datas)
   let minD = null, maxD = null;
-  list.filter(p => p.inicio && p.fim).forEach(p => {
-    const i = parseDate(p.inicio), f = parseDate(p.fim);
+  const extendRange = (i, f) => {
     if (i && (!minD || i < minD)) minD = i;
     if (f && (!maxD || f > maxD)) maxD = f;
+  };
+  list.forEach(p => {
+    if (p.inicio && p.fim) extendRange(parseDate(p.inicio), parseDate(p.fim));
+    (activitiesByProject.get(p.id) || []).forEach(a => extendRange(parseDate(a.inicio), parseDate(a.fim)));
   });
   if (!minD || !maxD) {
     minD = new Date();
@@ -1478,9 +1677,16 @@ function renderGantt() {
     html += `<div class="flex border-b border-slate-100 ${bg} hover:bg-brand-50/40 transition cursor-pointer group" onclick="openModal(${inlineJsArgument(p.id)})">`;
     // Label
     html += '<div class="shrink-0 border-r border-slate-100 px-3 py-2.5 flex flex-col justify-center" style="width:' + labelW + 'px">';
-    html += '<div class="flex items-center gap-1.5"><span class="font-mono text-[10px] font-semibold text-brand-600">' + escapeHtml(p.id) + '</span>';
+    const projectActivities = activitiesByProject.get(p.id) || [];
+    const expanded = ganttExpanded.has(p.id);
+    html += '<div class="flex items-center gap-1.5">';
+    if (projectActivities.length) {
+      html += '<button type="button" onclick="event.stopPropagation(); toggleGanttProject(' + inlineJsArgument(p.id) + ')" class="-ml-1 flex h-4 w-4 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700" aria-expanded="' + expanded + '" aria-label="' + (expanded ? 'Recolher' : 'Expandir') + ' atividades de ' + escapeHtml(p.id) + '" title="' + projectActivities.length + (projectActivities.length === 1 ? ' atividade com datas' : ' atividades com datas') + '">' +
+        '<svg class="h-3 w-3 transition-transform ' + (expanded ? 'rotate-90' : '') + '" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M9 5l7 7-7 7"/></svg></button>';
+    }
+    html += '<span class="font-mono text-[10px] font-semibold text-brand-600">' + escapeHtml(p.id) + '</span>';
     if (p.situacao === 'ATENÇÃO' || p.situacao === 'ATRASADO') {
-      html += '<span class="w-1.5 h-1.5 rounded-full ' + (p.situacao === 'ATRASADO' ? 'bg-red-500' : 'bg-amber-500') + '"></span>';
+      html += '<span class="w-1.5 h-1.5 rounded-full ' + (p.situacao === 'ATRASADO' ? 'bg-red-500' : 'bg-amber-500') + '" title="' + escapeHtml(p.alerta_atividade ? projectActivityAlertText(p) : p.situacao) + '"></span>';
     }
     html += '</div>';
     html += '<p class="text-xs text-slate-700 line-clamp-1 leading-tight mt-0.5" title="' + escapeHtml(p.nome) + '">' + escapeHtml(p.nome) + '</p>';
@@ -1501,16 +1707,53 @@ function renderGantt() {
     } else {
       html += '<span class="absolute top-1/2 -translate-y-1/2 text-xs text-slate-400" style="left:8px">Datas pendentes</span>';
     }
-    html += '</div>';
-    // Hover tooltip-ish label on bar end
+    // Com o projeto recolhido, sinaliza no fim de cada atividade com prazo crítico
+    if (!expanded) {
+      projectActivities.forEach(a => {
+        const state = activityDeadlineState(a);
+        if (!state || (state.estado !== 'atrasada' && state.estado !== 'atencao')) return;
+        const markerLeft = daysBetween(minD, parseDate(a.fim)) * dayW;
+        html += '<span class="absolute top-1/2 z-[6] -translate-x-1/2 -translate-y-1/2 h-3 w-3 rotate-45 rounded-[2px] ring-2 ring-white ' + ganttActivityColor(state.estado) + '" style="left:' + markerLeft + 'px" title="' + escapeHtml(shortText(a.descricao, 80) + ' · ' + activityDeadlineLabel(state)) + '"></span>';
+      });
+    }
     html += '</div></div>';
+
+    // Linhas das atividades (projeto expandido)
+    if (expanded) {
+      projectActivities.forEach(a => {
+        const state = activityDeadlineState(a);
+        const aIni = parseDate(a.inicio);
+        const aFim = parseDate(a.fim);
+        const aLeft = daysBetween(minD, aIni) * dayW;
+        const aWidth = Math.max(daysBetween(aIni, aFim) * dayW, dayW);
+        const stateLabel = activityDeadlineLabel(state);
+        const tooltip = (a.descricao || '') + ' · ' + formatDate(a.inicio) + ' → ' + formatDate(a.fim) + (stateLabel ? ' · ' + stateLabel : state.estado === 'concluida' ? ' · Concluída' : '');
+        html += `<div class="flex border-b border-slate-100 bg-slate-50/60 hover:bg-brand-50/40 transition cursor-pointer" onclick="openModal(${inlineJsArgument(p.id)})">`;
+        html += '<div class="shrink-0 border-r border-slate-100 py-1.5 pl-8 pr-3 flex flex-col justify-center" style="width:' + labelW + 'px" title="' + escapeHtml(tooltip) + '">';
+        html += '<p class="truncate text-[11px] leading-tight text-slate-700">' + escapeHtml(shortText(a.descricao || a.atualizacao, 60)) + '</p>';
+        html += '<p class="truncate text-[10px] mt-0.5 ' + (state.estado === 'atrasada' ? 'text-red-600 font-medium' : state.estado === 'atencao' ? 'text-amber-600 font-medium' : 'text-slate-400') + '">' + escapeHtml(formatDate(a.inicio) + ' → ' + formatDate(a.fim) + (stateLabel ? ' · ' + stateLabel : '')) + '</p>';
+        html += '</div>';
+        html += '<div class="relative" style="width:' + chartW + 'px;height:40px">';
+        if (showToday) {
+          html += '<div class="absolute top-0 bottom-0 w-0.5 bg-red-500/70 z-[5]" style="left:' + (todayOff * dayW) + 'px" title="Hoje"></div>';
+        }
+        html += '<div class="absolute top-1/2 -translate-y-1/2 h-3.5 rounded ' + ganttActivityColor(state.estado) + '" style="left:' + aLeft + 'px;width:' + aWidth + 'px" title="' + escapeHtml(tooltip) + '"></div>';
+        html += '</div></div>';
+      });
+    }
   });
 
   html += '</div>';
+  const previousScroll = container.scrollLeft;
+  const alreadyRendered = container.dataset.rendered === '1';
   container.innerHTML = html;
+  container.dataset.rendered = '1';
 
-  // Scroll to today if possible
-  if (showToday && container) {
+  if (alreadyRendered) {
+    // Expandir/recolher ou filtrar não deve fazer a barra de rolagem voltar para hoje
+    container.scrollLeft = previousScroll;
+  } else if (showToday) {
+    // Primeira exibição: rola até a linha de hoje
     const scrollTo = Math.max(0, (todayOff * dayW) - 120);
     setTimeout(() => { container.scrollLeft = scrollTo; }, 50);
   }

@@ -201,9 +201,10 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
           <div>
             <h2 class="font-semibold text-slate-800">Cronograma de Projetos</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Barras = duração · parte preenchida = progresso · linha vermelha = hoje</p>
+            <p class="text-xs text-slate-500 mt-0.5">Barras = duração · parte preenchida = progresso · linha vermelha = hoje · use a seta para ver as atividades com datas</p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button type="button" id="gantt-toggle-all" onclick="toggleAllGanttActivities()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 hover:bg-slate-50">Expandir atividades</button>
             <select id="gantt-frente" onchange="renderGantt()" class="px-3 py-2 rounded-xl border border-slate-200 text-sm focus:border-brand-500 outline-none">
               <option value="">Todas frentes</option>
               <option value="Projetos">Projetos</option>
@@ -228,6 +229,7 @@
           <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-amber-500"></span> Atenção</span>
           <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-red-400"></span> Atrasado</span>
           <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-slate-300"></span> Pendente / não iniciado</span>
+          <span class="flex items-center gap-1.5 text-slate-400">Atividades: verde = concluída · azul = em curso · âmbar = vence em até 3 dias · vermelho = atraso na atividade · cinza = ainda não começou</span>
         </div>
       </div>
       <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
@@ -389,6 +391,19 @@
               <label class="block text-xs font-medium text-slate-500 mb-1">Autor *</label>
               <input type="text" id="upd-autor" required placeholder="Seu nome" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm">
             </div>
+          </div>
+          <div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1" for="upd-inicio">Início da atividade</label>
+                <input type="date" id="upd-inicio" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm">
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1" for="upd-fim">Fim da atividade</label>
+                <input type="date" id="upd-fim" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm">
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">Opcional. Com as duas datas, a atividade entra no cronograma e no cálculo de prazo do projeto.</p>
           </div>
           <div>
             <label class="block text-xs font-medium text-slate-500 mb-1">Descrição da atividade *</label>

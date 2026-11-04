@@ -34,6 +34,12 @@ def initialize_database():
         with engine.begin() as connection:
             connection.execute(text("ALTER TABLE projects ADD COLUMN created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL"))
 
+    history_columns = {column["name"] for column in inspect(engine).get_columns("history")}
+    with engine.begin() as connection:
+        for column in ("inicio", "fim"):
+            if column not in history_columns:
+                connection.execute(text(f"ALTER TABLE history ADD COLUMN {column} DATE"))
+
     with SessionLocal() as db:
         for name in DEFAULT_UNITS:
             if db.get(Unit, name) is None:

@@ -76,6 +76,9 @@ def import_folder(folder: Path) -> dict[str, int]:
                 if key in row:
                     setattr(item, key, row[key] or "")
             item.data_evento = parse_date(row.get("data_evento")) or date.today()
+            activity_start, activity_end = parse_date(row.get("inicio")), parse_date(row.get("fim"))
+            valid_period = activity_start and activity_end and activity_end >= activity_start
+            item.inicio, item.fim = (activity_start, activity_end) if valid_period else (None, None)
             tasks = row.get("tarefas", "")
             item.tarefas = json.loads(tasks) if tasks else []
             counts["history"] += 1

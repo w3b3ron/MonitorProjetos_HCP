@@ -34,7 +34,7 @@ O importador aceita arquivos UTF-8 (incluindo BOM) com cabeçalho. Arquivos ause
 | --- | --- |
 | `profiles.csv` | `id` e `email` são necessários; também lê `full_name`, `role`, `approved` e `active`. |
 | `projects.csv` | `id` é necessário; também lê `nome`, `tipo`, `escopo`, `unidades`, `beneficios`, `responsavel`, `prioridade`, `status`, `inicio` e `fim`. |
-| `history.csv` | `projeto_id` é necessário; também lê `id`, `data_evento`, `autor`, `descricao`, `proxima_acao`, `status_apos`, `relacao` e `tarefas`. Datas usam `AAAA-MM-DD`; `tarefas`, quando preenchido, deve conter JSON válido. |
+| `history.csv` | `projeto_id` é necessário; também lê `id`, `data_evento`, `inicio`, `fim` (opcionais; só valem juntos e com fim igual ou posterior ao início), `autor`, `descricao`, `proxima_acao`, `status_apos`, `relacao` e `tarefas`. Datas usam `AAAA-MM-DD`; `tarefas`, quando preenchido, deve conter JSON válido. |
 | `units.csv` | `name`. |
 | `project_responsibles.csv` | `project_id` e `user_id`. |
 

@@ -191,6 +191,18 @@ Antes de disponibilizar a aplicação para os gestores, confirme:
 
 Cada projeto possui uma linha do tempo de atividades com data, autor, descrição, próxima ação, status e tarefas associadas. O usuário pode registrar uma atividade, acompanhar suas tarefas e editar ou excluir registros existentes conforme as permissões do projeto. A interface preenche o autor com o nome do usuário conectado e permite alterá-lo; ao criar um projeto, o usuário conectado é pré-selecionado como responsável.
 
+### Datas de início e fim nas atividades
+
+Cada atividade pode ter **início** e **fim** (os dois campos juntos, ou nenhum). Quando preenchidas, elas entram no cronograma e no cálculo de prazo do projeto:
+
+- atividade não concluída com fim vencido: o projeto fica **ATRASADO**, com o aviso "Atraso na atividade";
+- atividade não concluída que vence em até 3 dias (a mesma regra do projeto): o projeto fica em **ATENÇÃO**;
+- a atividade é considerada concluída quando está com status "Concluído" ou quando todas as suas tarefas foram marcadas;
+- se o fim da atividade for posterior ao fim do projeto, o sistema pergunta antes de salvar se o fim do projeto deve ser atualizado. Ao aceitar, a atividade é salva e o fim do projeto passa a ser o da atividade; ao recusar, a atividade não é salva e a data precisa ser ajustada;
+- no **Cronograma**, a seta ao lado do projeto (ou o botão "Expandir atividades") mostra as atividades como barras coloridas pelo estado; com o projeto recolhido, atividades atrasadas ou perto de vencer aparecem como marcadores.
+
+A coluna é criada automaticamente na primeira inicialização da API (`history.inicio` e `history.fim`), sem apagar dados. Atividades antigas, sem datas, continuam funcionando e não afetam o prazo.
+
 ## Atualização do servidor
 
 Use este procedimento para publicar uma versão já enviada à branch `main` do Git. Faça primeiro a atualização em homologação e valide os fluxos da aplicação antes de atualizar produção.

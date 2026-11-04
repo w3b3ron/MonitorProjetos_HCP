@@ -24,7 +24,10 @@ async function apiRequest(path, options = {}) {
 
   const payload = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
-    const message = payload?.detail || payload?.message || `Erro HTTP ${response.status}`;
+    const detail = Array.isArray(payload?.detail)
+      ? payload.detail.map(item => String(item?.msg || '').replace(/^Value error, /, '')).filter(Boolean).join('; ')
+      : payload?.detail;
+    const message = detail || payload?.message || `Erro HTTP ${response.status}`;
     const error = new Error(message);
     error.status = response.status;
     throw error;

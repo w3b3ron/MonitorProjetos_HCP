@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -56,12 +56,45 @@ class ProjectPayload(BaseModel):
 class HistoryPayload(BaseModel):
     projeto_id: str
     data_evento: date
+    inicio: date | None = None
+    fim: date | None = None
     autor: str
     descricao: str
     proxima_acao: str = ""
     status_apos: str = "Não iniciado"
     relacao: str = ""
     tarefas: list[dict] = Field(default_factory=list)
+    # Confirmação do usuário para estender o fim do projeto quando a atividade termina depois dele.
+    atualizar_fim_projeto: bool = False
+
+    @model_validator(mode="after")
+    def validate_activity_period(self):
+        if (self.inicio is None) != (self.fim is None):
+            raise ValueError("Informe a data de início e a data de fim da atividade (ou deixe ambas em branco)")
+        if self.inicio and self.fim and self.fim < self.inicio:
+            raise ValueError("A data de fim da atividade não pode ser anterior ao início")
+        return self
+
+
+def apply_activity_deadline(project: Project, payload: HistoryPayload) -> bool:
+    """Garante que o fim da atividade caiba no projeto.
+
+    Se a atividade termina depois do fim do projeto, só aceita quando o usuário confirmou
+    (`atualizar_fim_projeto`); nesse caso o fim do projeto passa a ser o da atividade.
+    Retorna True quando o fim do projeto foi alterado.
+    """
+    if payload.fim is None or project.fim is None or payload.fim <= project.fim:
+        return False
+    if not payload.atualizar_fim_projeto:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"O fim da atividade ({payload.fim.strftime('%d/%m/%Y')}) é posterior ao fim do projeto "
+                f"({project.fim.strftime('%d/%m/%Y')}). Ajuste a data da atividade ou confirme a atualização do projeto."
+            ),
+        )
+    project.fim = payload.fim
+    return True
 
 
 class UnitPayload(BaseModel):
@@ -89,7 +122,7 @@ def project_dict(project: Project) -> dict:
 
 def history_dict(item: History) -> dict:
     return {key: getattr(item, key) for key in (
-        "id", "projeto_id", "data_evento", "autor", "descricao", "proxima_acao",
+        "id", "projeto_id", "data_evento", "inicio", "fim", "autor", "descricao", "proxima_acao",
         "status_apos", "relacao", "tarefas")}
 
 
@@ -367,7 +400,8 @@ def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Dep
 @router.post("/history", status_code=status.HTTP_201_CREATED)
 def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = require_project_editor(db, user, payload.projeto_id)
-    item = History(**payload.model_dump())
+    apply_activity_deadline(project, payload)
+    item = History(**payload.model_dump(exclude={"atualizar_fim_projeto"}))
     db.add(item)
     db.flush()
     sync_project_status(db, project)
@@ -384,9 +418,10 @@ def update_history(history_id: int, payload: HistoryPayload, db: Session = Depen
     require_project_editor(db, user, item.projeto_id)
     if item.projeto_id != payload.projeto_id:
         raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
-    for key, value in payload.model_dump().items():
-        setattr(item, key, value)
     project = db.get(Project, item.projeto_id)
+    apply_activity_deadline(project, payload)
+    for key, value in payload.model_dump(exclude={"atualizar_fim_projeto"}).items():
+        setattr(item, key, value)
     sync_project_status(db, project)
     db.commit()
     db.refresh(item)
