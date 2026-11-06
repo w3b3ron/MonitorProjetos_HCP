@@ -16,8 +16,15 @@ from sqlalchemy.orm import Session, selectinload
 from datetime import date, datetime, timezone
 from io import BytesIO
 
+import copy
+
+from .audit import (
+    ACTIVITY_FIELDS, PROJECT_FIELDS, audit_dict, creation_changes, diff_fields, diff_tasks, filter_options,
+    format_value, latest_by_project, mark_changes_seen, query_audit, record_audit, snapshot, unseen_counts,
+    actor_name_of, describe_tasks,
+)
 from .database import get_db
-from .models import History, Project, ProjectResponsible, ProjectView, Unit, User
+from .models import AuditLog, AuditLogViewer, History, Project, ProjectResponsible, ProjectView, Unit, User
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
 
 router = APIRouter()
@@ -143,6 +150,36 @@ def sync_project_status(db: Session, project: Project) -> None:
         .limit(1)
     )
     project.status = latest_status or "Não iniciado"
+
+
+def sync_project_status_logged(db: Session, project: Project, cause: str) -> None:
+    """sync_project_status + registro no log quando o status do projeto muda por consequência de uma atividade."""
+    old_status = project.status
+    sync_project_status(db, project)
+    if project.status != old_status:
+        record_audit(
+            db, project_id=project.id, project_name=project.nome, action="status_changed", actor=None,
+            entity="project", entity_label=cause,
+            changes=[{"campo": "Status", "antes": format_value(old_status), "depois": format_value(project.status)}],
+        )
+
+
+def activity_label(item: History) -> str:
+    return (item.descricao or "").strip() or f"Atividade de {format_value(item.data_evento)}"
+
+
+def activity_changes_on_create(item: History) -> list[dict]:
+    return creation_changes(item, ACTIVITY_FIELDS, extra=(
+        [{"campo": "Tarefas", "antes": "", "depois": describe_tasks(item.tarefas)}] if item.tarefas else []
+    ))
+
+
+def record_deadline_extension(db: Session, project: Project, old_end, user: User, item: History) -> None:
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="project_deadline_extended", actor=user,
+        entity="project", entity_label=f"Pela atividade: {activity_label(item)}",
+        changes=[{"campo": "Fim", "antes": format_value(old_end), "depois": format_value(project.fim)}],
+    )
 
 
 def ensure_another_admin(db: Session, user: User) -> None:
@@ -354,10 +391,20 @@ def create_project(payload: ProjectPayload, db: Session = Depends(get_db), user:
     db.add(project)
     db.flush()
     responsible_ids = set(payload.responsible_ids) | {user.id}
+    responsible_names = []
     for user_id in responsible_ids:
-        if db.get(User, user_id) is None:
+        responsible = db.get(User, user_id)
+        if responsible is None:
             raise HTTPException(status_code=422, detail="Responsável inválido")
         db.add(ProjectResponsible(project_id=project.id, user_id=user_id))
+        responsible_names.append(actor_name_of(responsible))
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="project_created", actor=user,
+        entity="project", entity_label=project.nome,
+        changes=creation_changes(project, PROJECT_FIELDS, extra=[
+            {"campo": "Responsáveis", "antes": "", "depois": ", ".join(sorted(responsible_names, key=str.lower))}
+        ]),
+    )
     db.commit()
     db.refresh(project)
     return project_dict(project)
@@ -382,6 +429,7 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
             raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
         values["created_at"] = project.created_at
         values["created_by"] = project.created_by
+        before = snapshot(project, PROJECT_FIELDS)
         replacement = Project(**values)
         db.add(replacement)
         try:
@@ -390,6 +438,14 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
             db.execute(update(ProjectResponsible).where(
                 ProjectResponsible.project_id == project_id
             ).values(project_id=payload.id))
+            # O histórico do log acompanha o projeto: só o identificador aponta para o novo ID.
+            db.execute(update(AuditLog).where(AuditLog.project_id == project_id).values(project_id=payload.id))
+            changes = diff_fields(before, snapshot(replacement, PROJECT_FIELDS), PROJECT_FIELDS)
+            if changes:
+                record_audit(
+                    db, project_id=payload.id, project_name=payload.nome, action="project_updated", actor=user,
+                    entity="project", entity_label=payload.nome, changes=changes,
+                )
             db.delete(project)
             db.commit()
         except IntegrityError as error:
@@ -398,18 +454,36 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
         db.refresh(replacement)
         return project_dict(replacement)
 
+    before = snapshot(project, PROJECT_FIELDS)
     for key, value in values.items():
         setattr(project, key, value)
+    changes = diff_fields(before, snapshot(project, PROJECT_FIELDS), PROJECT_FIELDS)
+    if changes:
+        record_audit(
+            db, project_id=project.id, project_name=project.nome, action="project_updated", actor=user,
+            entity="project", entity_label=project.nome, changes=changes,
+        )
     db.commit()
     db.refresh(project)
     return project_dict(project)
 
 
 @router.delete("/projects/{project_id}")
-def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def delete_project(project_id: str, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    responsible_ids = [row.user_id for row in project.responsibles]
+    activity_count = db.scalar(select(func.count(History.id)).where(History.projeto_id == project.id)) or 0
+    entry = record_audit(
+        db, project_id=project.id, project_name=project.nome, action="project_deleted", actor=user,
+        entity="project", entity_label=project.nome,
+        changes=diff_fields(snapshot(project, PROJECT_FIELDS), {}, [f for f in PROJECT_FIELDS if f[0] in {"nome", "status", "inicio", "fim"}])
+        + [{"campo": "Atividades removidas", "antes": str(activity_count), "depois": "0"}],
+    )
+    db.flush()
+    for responsible_id in responsible_ids:
+        db.add(AuditLogViewer(audit_id=entry.id, user_id=responsible_id))
     db.delete(project)
     db.commit()
     return {"id": project_id}
@@ -418,11 +492,18 @@ def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Dep
 @router.post("/history", status_code=status.HTTP_201_CREATED)
 def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = require_project_editor(db, user, payload.projeto_id)
-    apply_activity_deadline(project, payload)
+    old_end = project.fim
+    extended = apply_activity_deadline(project, payload)
     item = History(**payload.model_dump(exclude={"atualizar_fim_projeto"}))
     db.add(item)
     db.flush()
-    sync_project_status(db, project)
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="activity_created", actor=user,
+        entity="activity", entity_label=activity_label(item), changes=activity_changes_on_create(item),
+    )
+    if extended:
+        record_deadline_extension(db, project, old_end, user, item)
+    sync_project_status_logged(db, project, f"Atividade registrada: {activity_label(item)}")
     db.commit()
     db.refresh(item)
     return history_dict(item)
@@ -437,10 +518,20 @@ def update_history(history_id: int, payload: HistoryPayload, db: Session = Depen
     if item.projeto_id != payload.projeto_id:
         raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
     project = db.get(Project, item.projeto_id)
-    apply_activity_deadline(project, payload)
+    old_end = project.fim
+    extended = apply_activity_deadline(project, payload)
+    before, before_tasks = snapshot(item, ACTIVITY_FIELDS), copy.deepcopy(item.tarefas)
     for key, value in payload.model_dump(exclude={"atualizar_fim_projeto"}).items():
         setattr(item, key, value)
-    sync_project_status(db, project)
+    changes = diff_fields(before, snapshot(item, ACTIVITY_FIELDS), ACTIVITY_FIELDS) + diff_tasks(before_tasks, item.tarefas)
+    if changes:
+        record_audit(
+            db, project_id=project.id, project_name=project.nome, action="activity_updated", actor=user,
+            entity="activity", entity_label=activity_label(item), changes=changes,
+        )
+    if extended:
+        record_deadline_extension(db, project, old_end, user, item)
+    sync_project_status_logged(db, project, f"Atividade alterada: {activity_label(item)}")
     db.commit()
     db.refresh(item)
     return history_dict(item)
@@ -452,9 +543,15 @@ def delete_history(history_id: int, db: Session = Depends(get_db), user: User = 
     if item is None:
         raise HTTPException(status_code=404, detail="Atividade não encontrada")
     project = require_project_editor(db, user, item.projeto_id)
+    label = activity_label(item)
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="activity_deleted", actor=user,
+        entity="activity", entity_label=label,
+        changes=diff_fields(snapshot(item, ACTIVITY_FIELDS), {}, [f for f in ACTIVITY_FIELDS if f[0] in {"data_evento", "inicio", "fim", "status_apos"}]),
+    )
     db.delete(item)
     db.flush()
-    sync_project_status(db, project)
+    sync_project_status_logged(db, project, f"Atividade excluída: {label}")
     db.commit()
     return {"id": history_id}
 
@@ -511,26 +608,84 @@ def mark_project_view(payload: dict, db: Session = Depends(get_db), user: User =
     return {"project_id": project_id}
 
 
+# --- Log de alterações (somente leitura: não há rotas para editar ou apagar registros) ---------------
+
+@router.get("/audit-log")
+def get_audit_log(
+    project_id: str | None = None,
+    actor_id: str | None = None,
+    action: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    tz_offset: int = Query(0, ge=-900, le=900),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    items, total = query_audit(
+        db, user, project_id=project_id, actor_id=actor_id, action=action,
+        date_from=date_from, date_to=date_to, tz_offset_minutes=tz_offset, limit=limit, offset=offset,
+    )
+    return {"items": [audit_dict(item) for item in items], "total": total}
+
+
+@router.get("/audit-log/latest")
+def get_audit_log_latest(limit: int = Query(15, ge=1, le=50), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return [audit_dict(item) for item in latest_by_project(db, user, limit)]
+
+
+@router.get("/audit-log/filters")
+def get_audit_log_filters(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return filter_options(db, user)
+
+
+@router.get("/audit-log/unseen")
+def get_audit_log_unseen(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return unseen_counts(db, user)
+
+
+@router.post("/audit-log/seen")
+def mark_audit_log_seen(payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project_id = str(payload.get("project_id", ""))
+    marked = mark_changes_seen(db, user, project_id)
+    db.commit()
+    return {"project_id": project_id, "marked": marked}
+
+
 @router.post("/project-responsibles", status_code=status.HTTP_201_CREATED)
-def add_project_responsibles(payload: list[dict], db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def add_project_responsibles(payload: list[dict], db: Session = Depends(get_db), actor: User = Depends(require_admin)):
     for row in payload:
         project_id = str(row.get("project_id", ""))
         user_id = str(row.get("user_id", ""))
-        if not db.get(Project, project_id) or not db.get(User, user_id):
+        project, responsible = db.get(Project, project_id), db.get(User, user_id)
+        if not project or not responsible:
             raise HTTPException(status_code=422, detail="Projeto ou usuário inválido")
         if db.get(ProjectResponsible, (project_id, user_id)) is None:
             db.add(ProjectResponsible(project_id=project_id, user_id=user_id))
+            record_audit(
+                db, project_id=project.id, project_name=project.nome, action="responsible_added", actor=actor,
+                entity="responsible", entity_label=actor_name_of(responsible),
+                changes=[{"campo": "Responsável", "antes": "", "depois": actor_name_of(responsible)}],
+            )
     db.commit()
     return payload
 
 
 @router.delete("/project-responsibles")
-def remove_project_responsibles(project_id: str, user_id: list[str] = Query(...), db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def remove_project_responsibles(project_id: str, user_id: list[str] = Query(...), db: Session = Depends(get_db), actor: User = Depends(require_admin)):
     rows = db.scalars(select(ProjectResponsible).where(
         ProjectResponsible.project_id == project_id,
         ProjectResponsible.user_id.in_(user_id),
     )).all()
+    project = db.get(Project, project_id)
     for row in rows:
+        if project is not None:
+            record_audit(
+                db, project_id=project.id, project_name=project.nome, action="responsible_removed", actor=actor,
+                entity="responsible", entity_label=actor_name_of(row.user),
+                changes=[{"campo": "Responsável", "antes": actor_name_of(row.user), "depois": ""}],
+            )
         db.delete(row)
     db.commit()
     return {"removed": len(rows)}
@@ -547,7 +702,7 @@ def create_unit(payload: UnitPayload, db: Session = Depends(get_db), _: User = D
 
 
 @router.patch("/units/{old_name}")
-def rename_unit(old_name: str, payload: UnitPayload, db: Session = Depends(get_db), _: User = Depends(require_admin)):
+def rename_unit(old_name: str, payload: UnitPayload, db: Session = Depends(get_db), actor: User = Depends(require_admin)):
     unit = db.get(Unit, old_name)
     new_name = payload.name.strip().upper()
     if unit is None:
@@ -557,7 +712,14 @@ def rename_unit(old_name: str, payload: UnitPayload, db: Session = Depends(get_d
     for project in db.scalars(select(Project).where(Project.unidades.is_not(None))).all():
         parts = [part.strip() for part in re.split(r"[,;/]", project.unidades) if part.strip()]
         if old_name in parts:
+            old_value = project.unidades
             project.unidades = ", ".join(new_name if part == old_name else part for part in parts)
+            if new_name != old_name:
+                record_audit(
+                    db, project_id=project.id, project_name=project.nome, action="project_updated", actor=actor,
+                    entity="project", entity_label=f"Unidade renomeada: {old_name} → {new_name}",
+                    changes=[{"campo": "Unidades", "antes": format_value(old_value), "depois": format_value(project.unidades)}],
+                )
     db.delete(unit)
     db.flush()
     db.add(Unit(name=new_name))
@@ -629,6 +791,14 @@ def manage_user(payload: UserActionPayload, db: Session = Depends(get_db), actor
         if user.id == actor.id:
             raise HTTPException(status_code=409, detail="Não é possível excluir sua própria conta")
         ensure_another_admin(db, user)
+        for assignment in list(user.project_assignments):
+            assigned = db.get(Project, assignment.project_id)
+            if assigned is not None:
+                record_audit(
+                    db, project_id=assigned.id, project_name=assigned.nome, action="responsible_removed", actor=actor,
+                    entity="responsible", entity_label=actor_name_of(user),
+                    changes=[{"campo": "Responsável", "antes": actor_name_of(user), "depois": ""}],
+                )
         db.delete(user)
     else:
         raise HTTPException(status_code=422, detail="Ação de usuário inválida")

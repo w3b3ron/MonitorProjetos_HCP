@@ -203,6 +203,16 @@ Cada atividade pode ter **início** e **fim** (os dois campos juntos, ou nenhum)
 
 A coluna é criada automaticamente na primeira inicialização da API (`history.inicio` e `history.fim`), sem apagar dados. Atividades antigas, sem datas, continuam funcionando e não afetam o prazo.
 
+## Log de alterações
+
+Todo ajuste feito em projetos fica registrado em um log **somente leitura**: criação, edição (com valor anterior e novo de cada campo), exclusão, atividades criadas/editadas/excluídas, responsáveis incluídos/removidos, ajuste automático do fim do projeto e mudança automática de status. Cada registro guarda data/hora, autor e o nome do projeto, e sobrevive à exclusão do projeto ou do usuário.
+
+- **Administrador**: vê tudo, em todos os projetos, na tela **Alterações** (filtros por projeto, usuário, tipo de alteração e período).
+- **Responsável pelo projeto**: vê as alterações dos seus projetos (tela **Alterações**, aba **Alterações** dentro do projeto e bloco **Últimas alterações** do dashboard) e recebe o aviso "Novas alterações desde sua última visita".
+- Não existe rota para editar ou apagar registros do log; somente o banco de dados permite isso.
+- As tabelas `audit_log` e `audit_log_viewers` e a coluna `project_views.changes_seen_at` são criadas automaticamente ao reiniciar a API. O log começa a valer a partir da atualização; não há histórico retroativo.
+- Gerenciamento de usuários e unidades não gera registros próprios; só aparecem seus efeitos sobre projetos (responsável removido, unidade renomeada).
+
 ## Atualização do servidor
 
 Use este procedimento para publicar uma versão já enviada à branch `main` do Git. Faça primeiro a atualização em homologação e valide os fluxos da aplicação antes de atualizar produção.

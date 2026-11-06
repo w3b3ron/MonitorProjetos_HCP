@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -82,9 +82,44 @@ class ProjectResponsible(Base):
     user: Mapped[User] = relationship(back_populates="project_assignments")
 
 
+class AuditLog(Base):
+    """Log de alterações dos projetos. Somente inserção: nenhuma rota edita ou apaga registros.
+
+    Sem chaves estrangeiras de propósito: o registro precisa sobreviver à exclusão do projeto
+    ou do usuário, por isso guarda também o nome do projeto e do autor no momento da alteração.
+    """
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_project_created", "project_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    project_id: Mapped[str] = mapped_column(String(80), index=True)
+    project_name: Mapped[str] = mapped_column(String(300), default="")
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    actor_name: Mapped[str] = mapped_column(String(320), default="Sistema")
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    entity: Mapped[str] = mapped_column(String(20), default="project")
+    entity_label: Mapped[str] = mapped_column(Text, default="")
+    changes: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+
+
+class AuditLogViewer(Base):
+    """Quem pode ler um registro do log depois que o projeto deixou de existir.
+
+    Só é preenchida na exclusão de um projeto, com os responsáveis daquele momento. Enquanto o projeto
+    existe, a visibilidade vem de project_responsibles.
+    """
+    __tablename__ = "audit_log_viewers"
+
+    audit_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True, index=True)
+
+
 class ProjectView(Base):
     __tablename__ = "project_views"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     viewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    # Última vez que o responsável viu o log de alterações do projeto (viewed_at só guarda a primeira abertura).
+    changes_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

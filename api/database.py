@@ -40,6 +40,11 @@ def initialize_database():
             if column not in history_columns:
                 connection.execute(text(f"ALTER TABLE history ADD COLUMN {column} DATE"))
 
+    view_columns = {column["name"] for column in inspect(engine).get_columns("project_views")}
+    if "changes_seen_at" not in view_columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE project_views ADD COLUMN changes_seen_at TIMESTAMP WITH TIME ZONE"))
+
     with SessionLocal() as db:
         for name in DEFAULT_UNITS:
             if db.get(Unit, name) is None:

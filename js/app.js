@@ -4,6 +4,8 @@ let DATA = { projects: [], history: [] };
 let USERS = [];
 let PROJECT_RESPONSIBLES = [];
 let PROJECT_VIEWED_IDS = [];
+let AUDIT_LATEST = [];
+let AUDIT_UNSEEN = {};
 let UNITS = DEFAULT_UNITS.slice();
 let CURRENT_IS_ADMIN = false;
 let CURRENT_USER_ID = null;
@@ -57,6 +59,7 @@ async function loadData() {
     UNITS = DEFAULT_UNITS.slice();
   }
   init();
+  if (CURRENT_USER_ID) refreshAuditWidgets();
 }
 
 function init() {
@@ -882,6 +885,7 @@ function renderDashboard() {
 
   renderPortfolioAlerts(projects);
   renderProjectNotices();
+  renderDashboardChanges();
 }
 
 function renderPortfolioAlerts(projects) {
@@ -946,8 +950,12 @@ function renderProjectNotices() {
   const urgentNotice = urgentProjects.length
     ? '<section class="rounded-lg border-2 ' + (urgentProjects.some(project => project.situacao === 'ATRASADO') ? 'border-red-300 bg-red-50 text-red-950' : 'border-amber-300 bg-amber-50 text-amber-950') + ' px-4 py-3"><p class="text-sm font-bold">' + urgentProjects.length + (urgentProjects.length === 1 ? ' projeto exige atenção.' : ' projetos exigem atenção.') + '</p><div class="mt-2 flex flex-wrap gap-2">' + urgentProjects.map(project => '<button onclick="openModal(' + inlineJsArgument(project.id) + ')" class="rounded-md border ' + (project.situacao === 'ATRASADO' ? 'border-red-200' : 'border-amber-200') + ' bg-white px-3 py-1.5 text-left text-sm font-medium hover:bg-white/70">' + escapeHtml(project.id) + ' · ' + escapeHtml(project.nome) + ' · ' + escapeHtml(project.situacao) + '</button>').join('') + '</div></section>'
     : '';
-  container.innerHTML = unseenNotice + urgentNotice;
-  container.classList.toggle('hidden', !unseenProjects.length && !urgentProjects.length);
+  const changedProjects = assignedProjects.filter(project => AUDIT_UNSEEN[project.id] > 0);
+  const changesNotice = changedProjects.length
+    ? '<section class="rounded-lg border border-violet-300 bg-violet-50 px-4 py-3 text-violet-950"><p class="text-sm font-semibold">Novas alterações desde sua última visita.</p><div class="mt-2 flex flex-wrap gap-2">' + changedProjects.map(project => '<button onclick="openModal(' + inlineJsArgument(project.id) + '); showModalTab(\'changes\')" class="rounded-md border border-violet-200 bg-white px-3 py-1.5 text-left text-sm font-medium text-violet-900 hover:bg-violet-100">' + escapeHtml(project.id) + ' · ' + escapeHtml(project.nome) + ' · ' + AUDIT_UNSEEN[project.id] + (AUDIT_UNSEEN[project.id] === 1 ? ' alteração' : ' alterações') + '</button>').join('') + '</div></section>'
+    : '';
+  container.innerHTML = unseenNotice + changesNotice + urgentNotice;
+  container.classList.toggle('hidden', !unseenProjects.length && !urgentProjects.length && !changedProjects.length);
 }
 
 async function markProjectViewed(projectId) {
@@ -1117,7 +1125,7 @@ function openModal(id) {
     ? '<div class="rounded-xl border px-3 py-2 text-sm font-medium ' + (p.alerta_atividade.tipo === 'atrasada' ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-800') + '">' + escapeHtml(projectActivityAlertText(p)) + (p.atividades_atrasadas + p.atividades_atencao > 1 ? ' · mais ' + (p.atividades_atrasadas + p.atividades_atencao - 1) + (p.atividades_atrasadas + p.atividades_atencao - 1 === 1 ? ' atividade com prazo crítico' : ' atividades com prazo crítico') : '') + '</div>'
     : '';
 
-  document.getElementById('modal-body').innerHTML =
+  const detailsHtml =
     activityAlertBanner +
     '<div class="grid grid-cols-2 gap-3">' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Prioridade</p>' + badge(prioridadeBadge(p.prioridade), p.prioridade||'—') + '</div>' +
@@ -1130,6 +1138,17 @@ function openModal(id) {
     (p.escopo ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Escopo / Descrição</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.escopo) + '</p></div>' : '') +
     (p.beneficios ? '<div><p class="text-xs font-medium text-slate-500 mb-1">Benefícios</p><p class="text-sm text-slate-700 leading-relaxed">' + escapeHtml(p.beneficios) + '</p></div>' : '') +
     '<div><p class="text-xs font-medium text-slate-500 mb-3">Atividades do Projeto (' + hist.length + ')</p>' + histHtml + '</div>';
+
+  const canSeeLog = CURRENT_IS_ADMIN || isCurrentUserResponsible(id);
+  const unseenCount = AUDIT_UNSEEN[id] || 0;
+  const tabsHtml = canSeeLog
+    ? '<div class="flex gap-1 border-b border-slate-200 -mt-1" role="tablist">' +
+      '<button id="modal-tab-btn-details" onclick="showModalTab(\'details\')" role="tab" class="px-3 py-2 text-sm font-medium border-b-2 border-brand-600 text-brand-600">Detalhes</button>' +
+      '<button id="modal-tab-btn-changes" onclick="showModalTab(\'changes\')" role="tab" class="px-3 py-2 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700">Alterações' + (unseenCount ? ' <span class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">' + unseenCount + '</span>' : '') + '</button></div>'
+    : '';
+  document.getElementById('modal-body').innerHTML = tabsHtml +
+    '<div id="modal-tab-details" class="space-y-5">' + detailsHtml + '</div>' +
+    '<div id="modal-tab-changes" class="hidden"></div>';
 
   if (!canEdit) {
     document.querySelectorAll('#modal-body button[onclick^="openUpdateForm"], #modal-body button[onclick^="deleteUpdate"]').forEach(button => button.remove());
@@ -1347,6 +1366,7 @@ async function deleteUpdate(historyId) {
     if (error) throw error;
 
     showToast('Atividade excluída');
+    refreshAuditWidgets();
     await loadData();
     openModal(currentProjectId);
     renderDashboard();
@@ -1508,6 +1528,7 @@ async function saveProject(e) {
       const { error } = await appApiClient.from('projects').insert([payload]);
       if (error) throw error;
       showToast('Projeto criado com sucesso');
+    refreshAuditWidgets();
     } else {
       let updateQuery = appApiClient
         .from('projects')
@@ -1535,6 +1556,7 @@ async function saveProject(e) {
         throw new Error('A API não atualizou o projeto. Verifique se sua conta tem permissão de administrador.');
       }
       showToast('Projeto atualizado');
+    refreshAuditWidgets();
     }
 
     if (CURRENT_IS_ADMIN) await saveProjectResponsibles(id, responsibleIds);
@@ -1571,6 +1593,7 @@ async function deleteProject() {
     filterProjects();
     if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
     showToast('Projeto excluído');
+    refreshAuditWidgets();
   } catch (error) {
     console.error('Erro ao excluir projeto:', error);
     alert('Erro ao excluir projeto: ' + error.message);
@@ -1826,6 +1849,8 @@ function switchView(view) {
   if (cronEl) cronEl.classList.toggle('hidden', view !== 'cronograma');
   const reportEl = document.getElementById('view-relatorio');
   if (reportEl) reportEl.classList.toggle('hidden', view !== 'relatorio');
+  const auditEl = document.getElementById('view-alteracoes');
+  if (auditEl) auditEl.classList.toggle('hidden', view !== 'alteracoes');
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.remove('bg-brand-600','text-white');
     b.classList.add('text-slate-300','hover:bg-slate-800');
@@ -1848,6 +1873,7 @@ function switchView(view) {
   }
   if (view === 'projects') filterProjects();
   if (view === 'cronograma') renderGantt();
+  if (view === 'alteracoes') initAuditView();
 }
 
 function generateReport() {
@@ -2009,3 +2035,180 @@ function renderProjectReportCard(project) {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeModal(); closeUpdateForm(); closeProjectForm(); }
 });
+
+
+// ========== LOG DE ALTERAÇÕES ==========
+// Somente leitura: o servidor não oferece rotas para editar ou apagar registros.
+const AUDIT_PAGE_SIZE = 50;
+let auditOffset = 0;
+let auditViewReady = false;
+
+function auditTzOffset() { return new Date().getTimezoneOffset(); }
+
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('pt-BR') + ' ' + date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function auditActionColor(action) {
+  if (action === 'project_deleted' || action === 'activity_deleted' || action === 'responsible_removed') return 'bg-red-100 text-red-800';
+  if (action === 'project_created' || action === 'activity_created' || action === 'responsible_added') return 'bg-emerald-100 text-emerald-800';
+  if (action === 'project_deadline_extended' || action === 'status_changed') return 'bg-amber-100 text-amber-800';
+  return 'bg-sky-100 text-sky-800';
+}
+
+function auditChangesHtml(entry) {
+  const changes = Array.isArray(entry.changes) ? entry.changes : [];
+  if (!changes.length) return '';
+  return '<ul class="mt-1.5 space-y-0.5 text-xs text-slate-600">' + changes.map(change => {
+    const before = change.antes === undefined || change.antes === null || change.antes === '' ? null : String(change.antes);
+    const after = change.depois === undefined || change.depois === null || change.depois === '' ? null : String(change.depois);
+    const detail = before !== null && after !== null
+      ? '<span class="text-slate-400 line-through">' + escapeHtml(shortText(before, 120)) + '</span> → <span class="font-medium text-slate-700">' + escapeHtml(shortText(after, 120)) + '</span>'
+      : after !== null ? '<span class="font-medium text-slate-700">' + escapeHtml(shortText(after, 160)) + '</span>'
+      : before !== null ? '<span class="text-slate-400 line-through">' + escapeHtml(shortText(before, 160)) + '</span>' : '—';
+    return '<li><span class="font-medium">' + escapeHtml(change.campo || '') + ':</span> ' + detail + '</li>';
+  }).join('') + '</ul>';
+}
+
+function auditEntryHtml(entry, { showProject = true } = {}) {
+  const exists = DATA.projects.some(project => project.id === entry.project_id);
+  const projectHtml = !showProject ? '' : exists
+    ? '<button onclick="openModal(' + inlineJsArgument(entry.project_id) + ')" class="font-mono text-xs text-brand-600 hover:underline">' + escapeHtml(entry.project_id) + '</button><span class="text-xs text-slate-600">' + escapeHtml(shortText(entry.project_name, 70)) + '</span>'
+    : '<span class="font-mono text-xs text-slate-500">' + escapeHtml(entry.project_id) + '</span><span class="text-xs text-slate-400">' + escapeHtml(shortText(entry.project_name, 70)) + ' (projeto excluído)</span>';
+  return '<div class="py-3"><div class="flex flex-wrap items-center gap-x-2 gap-y-1">' +
+    '<span class="text-xs text-slate-400">' + escapeHtml(formatDateTime(entry.created_at)) + '</span>' +
+    badge(auditActionColor(entry.action), entry.action_label || entry.action) + projectHtml +
+    '<span class="text-xs text-slate-500">· por <span class="font-medium text-slate-700">' + escapeHtml(entry.actor_name || 'Sistema') + '</span></span></div>' +
+    (entry.entity_label ? '<p class="mt-1 text-sm text-slate-700">' + escapeHtml(shortText(entry.entity_label, 200)) + '</p>' : '') +
+    auditChangesHtml(entry) + '</div>';
+}
+
+async function refreshAuditWidgets() {
+  try {
+    const [latest, unseen] = await Promise.all([
+      appApiClient.get('/audit-log/latest?limit=12'),
+      appApiClient.get('/audit-log/unseen')
+    ]);
+    AUDIT_LATEST = latest.data || [];
+    AUDIT_UNSEEN = unseen.data || {};
+  } catch (error) {
+    console.error('Erro ao carregar o log de alterações:', error);
+    AUDIT_LATEST = [];
+    AUDIT_UNSEEN = {};
+  }
+  renderDashboardChanges();
+  renderProjectNotices();
+  renderAuditNavBadge();
+}
+
+function renderAuditNavBadge() {
+  const badgeEl = document.getElementById('nav-alteracoes-badge');
+  if (!badgeEl) return;
+  const total = Object.values(AUDIT_UNSEEN).reduce((sum, value) => sum + value, 0);
+  badgeEl.textContent = total > 99 ? '99+' : String(total);
+  badgeEl.classList.toggle('hidden', !total);
+}
+
+function renderDashboardChanges() {
+  const card = document.getElementById('dashboard-changes-card');
+  if (!card) return;
+  card.classList.toggle('hidden', !CURRENT_USER_ID);
+  document.getElementById('dashboard-changes').innerHTML = AUDIT_LATEST.length
+    ? AUDIT_LATEST.map(entry => auditEntryHtml(entry)).join('')
+    : '<p class="py-2 text-sm text-slate-400">Nenhuma alteração registrada ainda nos projetos que você acompanha.</p>';
+}
+
+function showModalTab(tab) {
+  const details = document.getElementById('modal-tab-details');
+  const changes = document.getElementById('modal-tab-changes');
+  if (!details || !changes || !document.getElementById('modal-tab-btn-changes')) return;
+  const showChanges = tab === 'changes';
+  details.classList.toggle('hidden', showChanges);
+  changes.classList.toggle('hidden', !showChanges);
+  [['details', !showChanges], ['changes', showChanges]].forEach(([name, active]) => {
+    const button = document.getElementById('modal-tab-btn-' + name);
+    button.classList.toggle('border-brand-600', active);
+    button.classList.toggle('text-brand-600', active);
+    button.classList.toggle('border-transparent', !active);
+    button.classList.toggle('text-slate-500', !active);
+  });
+  if (showChanges) loadProjectChanges(currentProjectId);
+}
+
+async function loadProjectChanges(projectId) {
+  const container = document.getElementById('modal-tab-changes');
+  if (!container || !projectId) return;
+  container.innerHTML = '<p class="py-3 text-sm text-slate-400">Carregando alterações…</p>';
+  try {
+    const params = new URLSearchParams({ project_id: projectId, limit: '100', tz_offset: String(auditTzOffset()) });
+    const { data } = await appApiClient.get('/audit-log?' + params);
+    if (currentProjectId !== projectId) return;
+    const items = data.items || [];
+    container.innerHTML = items.length
+      ? '<div class="divide-y divide-slate-100">' + items.map(entry => auditEntryHtml(entry, { showProject: false })).join('') + '</div>' +
+        (data.total > items.length ? '<p class="pt-3 text-center text-xs text-slate-400">Mostrando as ' + items.length + ' alterações mais recentes de ' + data.total + '.</p>' : '')
+      : '<p class="py-3 text-sm text-slate-400">Nenhuma alteração registrada para este projeto desde que o log foi ativado.</p>';
+    if (isCurrentUserResponsible(projectId) && AUDIT_UNSEEN[projectId]) {
+      await appApiClient.post('/audit-log/seen', { project_id: projectId });
+      delete AUDIT_UNSEEN[projectId];
+      renderProjectNotices();
+      renderAuditNavBadge();
+    }
+  } catch (error) {
+    console.error('Erro ao carregar alterações do projeto:', error);
+    container.innerHTML = '<p class="py-3 text-sm text-red-600">Não foi possível carregar as alterações.</p>';
+  }
+}
+
+async function initAuditView() {
+  const subtitle = document.getElementById('audit-subtitle');
+  if (subtitle) {
+    subtitle.textContent = (CURRENT_IS_ADMIN ? 'Todas as alterações em todos os projetos. ' : 'Alterações nos projetos pelos quais você é responsável. ')
+      + 'Histórico somente leitura: nenhum registro pode ser editado ou apagado.';
+  }
+  if (!auditViewReady) {
+    try {
+      const { data } = await appApiClient.get('/audit-log/filters');
+      const fill = (id, options) => {
+        const select = document.getElementById(id);
+        select.innerHTML = '<option value="">Todos</option>' + options.map(option => '<option value="' + escapeHtml(option.value) + '">' + escapeHtml(option.label) + '</option>').join('');
+      };
+      fill('audit-filter-project', (data.projects || []).map(item => ({ value: item.id, label: item.id + ' · ' + shortText(item.name, 50) })));
+      fill('audit-filter-actor', (data.actors || []).map(item => ({ value: item.id, label: item.name })));
+      fill('audit-filter-action', (data.actions || []).map(item => ({ value: item.value, label: item.label })));
+      auditViewReady = true;
+    } catch (error) {
+      console.error('Erro ao carregar filtros do log:', error);
+    }
+  }
+  loadAuditView(true);
+}
+
+function clearAuditFilters() {
+  ['audit-filter-project', 'audit-filter-actor', 'audit-filter-action', 'audit-filter-from', 'audit-filter-to']
+    .forEach(id => { document.getElementById(id).value = ''; });
+  loadAuditView(true);
+}
+
+async function loadAuditView(reset) {
+  if (reset) auditOffset = 0;
+  const list = document.getElementById('audit-list');
+  const params = new URLSearchParams({ limit: String(AUDIT_PAGE_SIZE), offset: String(auditOffset), tz_offset: String(auditTzOffset()) });
+  [['project_id', 'audit-filter-project'], ['actor_id', 'audit-filter-actor'], ['action', 'audit-filter-action'], ['date_from', 'audit-filter-from'], ['date_to', 'audit-filter-to']]
+    .forEach(([key, id]) => { const value = document.getElementById(id).value; if (value) params.set(key, value); });
+  if (reset) list.innerHTML = '<p class="py-3 text-sm text-slate-400">Carregando…</p>';
+  try {
+    const { data } = await appApiClient.get('/audit-log?' + params);
+    const items = data.items || [];
+    const html = items.map(entry => auditEntryHtml(entry)).join('');
+    list.innerHTML = reset ? (html || '<p class="py-3 text-sm text-slate-400">Nenhuma alteração encontrada para os filtros escolhidos.</p>') : list.innerHTML + html;
+    auditOffset += items.length;
+    document.getElementById('audit-count').textContent = data.total + (data.total === 1 ? ' alteração' : ' alterações') + ' · exibindo ' + auditOffset;
+    document.getElementById('audit-more').classList.toggle('hidden', auditOffset >= data.total);
+  } catch (error) {
+    console.error('Erro ao carregar o log:', error);
+    list.innerHTML = '<p class="py-3 text-sm text-red-600">Não foi possível carregar o log de alterações.</p>';
+  }
+}

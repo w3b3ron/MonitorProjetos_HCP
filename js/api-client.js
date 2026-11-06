@@ -164,6 +164,10 @@ const apiClient = {
     const data = await apiRequest(path);
     return { data };
   },
+  async post(path, body) {
+    const data = await apiRequest(path, { method: 'POST', body });
+    return { data };
+  },
   from(table) { return new ApiTableQuery(table); },
   async rpc(name, args) {
     try {
