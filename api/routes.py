@@ -589,9 +589,13 @@ def manage_user(payload: UserActionPayload, db: Session = Depends(get_db), actor
         user = db.scalar(select(User).where(User.email == (payload.email or "").strip().lower()))
         if user is None:
             raise HTTPException(status_code=404, detail="Usuário não encontrado")
-        token = secrets.token_urlsafe(32)
-        user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
-        user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        if reset_email_recently_sent(user):
+            # Um novo token invalidaria o link do e-mail anterior; o administrador é avisado em vez de reenviar.
+            raise HTTPException(
+                status_code=429,
+                detail="Um link de acesso já foi enviado para este usuário há menos de 1 minuto. Aguarde e use o e-mail mais recente.",
+            )
+        token = issue_reset_token(user)
         db.commit()
         send_password_email(user.email, token)
         return {"message": "Link de acesso enviado"}

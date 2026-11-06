@@ -570,7 +570,7 @@ async function loadAdminList() {
       <td class="px-3 py-3"><span class="text-xs ${user.active ? 'text-emerald-700' : user.approved ? 'text-red-700' : 'text-amber-700'}">${user.active ? (user.approved ? 'Ativo' : 'Pendente') : 'Inativo'}</span></td>
       <td class="px-3 py-3"><div class="flex flex-wrap gap-1">
         <button type="button" onclick="openUserEditModal(${inlineJsArgument(user.id)}, ${inlineJsArgument(user.full_name || '')}, ${inlineJsArgument(user.email || '')}, ${inlineJsArgument(user.role)})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">Editar</button>
-        <button type="button" onclick="sendUserPasswordReset(${inlineJsArgument(user.email || '')})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">Enviar acesso</button>
+        <button type="button" onclick="sendUserPasswordReset(${inlineJsArgument(user.email || '')}, this)" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed">Enviar acesso</button>
         ${user.id !== CURRENT_USER_ID ? `<button type="button" onclick="setUserActive(${inlineJsArgument(user.id)}, ${!user.active})" class="px-2 py-1 rounded border border-slate-200 text-xs hover:bg-slate-50">${user.active ? 'Inativar' : 'Ativar'}</button><button type="button" onclick="deleteUser(${inlineJsArgument(user.id)}, ${inlineJsArgument(user.email || '')})" class="px-2 py-1 rounded border border-red-200 text-xs text-red-700 hover:bg-red-50">Excluir</button>` : ''}
       </div></td>
     </tr>
@@ -644,9 +644,31 @@ async function deleteUser(userId, email) {
   await manageUser({ action: 'delete', id: userId }, 'Usuário excluído.');
 }
 
-async function sendUserPasswordReset(email) {
+const accessSendsInFlight = new Set();
+const accessSentAt = new Map();
+
+// O envio do e-mail pode demorar alguns segundos. Sem este bloqueio, cada clique extra
+// gerava outro e-mail e invalidava o link do anterior (só o último funciona).
+async function sendUserPasswordReset(email, button) {
+  const key = String(email).toLowerCase();
+  if (accessSendsInFlight.has(key)) return;
+  const sentAgo = Math.round((Date.now() - (accessSentAt.get(key) || 0)) / 1000);
+  if (sentAgo < RESET_COOLDOWN_SECONDS) {
+    return showToast('O link já foi enviado para ' + email + ' há ' + sentAgo + 's. Aguarde 1 minuto antes de reenviar.');
+  }
   if (!confirm(`Enviar para ${email} um link para definir ou redefinir a senha?`)) return;
-  await manageUser({ action: 'send_access', email }, 'Link para definir ou redefinir a senha enviado.');
+
+  accessSendsInFlight.add(key);
+  const label = button ? button.textContent : '';
+  if (button) { button.disabled = true; button.textContent = 'Enviando…'; }
+  showToast('Enviando o link para ' + email + '. Aguarde, pode levar alguns segundos.');
+  try {
+    const result = await manageUser({ action: 'send_access', email }, 'Link enviado para ' + email + '. Peça ao usuário para usar o e-mail mais recente.');
+    if (result) accessSentAt.set(key, Date.now());
+  } finally {
+    accessSendsInFlight.delete(key);
+    if (button && button.isConnected) { button.disabled = false; button.textContent = label; }
+  }
 }
 
 async function loadPendingUsers() {
