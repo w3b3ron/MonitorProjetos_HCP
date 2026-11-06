@@ -399,15 +399,53 @@ async function handleAuthSubmit(e) {
   }
 }
 
+const RESET_COOLDOWN_SECONDS = 60;
+let resetRequestInFlight = false;
+
+// Bloqueia o botão enquanto o pedido está em andamento e por um tempo depois,
+// para que cliques repetidos não gerem vários e-mails (só o último link funcionaria).
+function startResetCooldown(button, label) {
+  let remaining = RESET_COOLDOWN_SECONDS;
+  button.disabled = true;
+  const tick = () => {
+    if (remaining <= 0) {
+      button.disabled = false;
+      button.textContent = label;
+      return;
+    }
+    button.textContent = 'Reenviar em ' + remaining + 's';
+    remaining -= 1;
+    setTimeout(tick, 1000);
+  };
+  tick();
+}
+
 async function requestPasswordReset() {
+  const button = document.getElementById('forgot-password-btn');
+  if (resetRequestInFlight || button.disabled) return;
   const email = document.getElementById('auth-email').value.trim();
   if (!email) return showToast('Informe seu e-mail para receber o link de redefinição');
 
-  const { error } = await appApiClient.auth.resetPasswordForEmail(email, {
-    redirectTo: window.location.origin + window.location.pathname
-  });
-  if (error) return showToast('Erro ao solicitar redefinição: ' + error.message);
-  showToast('Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.');
+  const label = button.textContent;
+  resetRequestInFlight = true;
+  button.disabled = true;
+  button.textContent = 'Enviando…';
+  showToast('Enviando o link de redefinição. Aguarde, pode levar alguns segundos.');
+
+  try {
+    const { error } = await appApiClient.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin + window.location.pathname
+    });
+    if (error) {
+      button.disabled = false;
+      button.textContent = label;
+      return showToast('Erro ao solicitar redefinição: ' + error.message);
+    }
+    showToast('Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha. Use o link do e-mail mais recente.');
+    startResetCooldown(button, label);
+  } finally {
+    resetRequestInFlight = false;
+  }
 }
 
 function openPasswordModal(recovery = false) {

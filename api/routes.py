@@ -155,11 +155,30 @@ def ensure_another_admin(db: Session, user: User) -> None:
         raise HTTPException(status_code=409, detail="Não é possível remover o último administrador ativo")
 
 
+RESET_TOKEN_TTL = timedelta(minutes=30)
+RESET_EMAIL_COOLDOWN = timedelta(seconds=60)
+
+
 def issue_reset_token(user: User) -> str:
     token = secrets.token_urlsafe(32)
     user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
-    user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    user.reset_token_expires_at = datetime.now(timezone.utc) + RESET_TOKEN_TTL
     return token
+
+
+def reset_email_recently_sent(user: User) -> bool:
+    """True quando um link foi gerado há menos de RESET_EMAIL_COOLDOWN.
+
+    O momento do envio é deduzido da expiração do token (expira = envio + TTL), sem coluna nova.
+    Evita e-mails duplicados por cliques repetidos e o uso do endpoint para lotar a caixa de alguém.
+    """
+    expires_at = user.reset_token_expires_at
+    if user.reset_token_hash is None or expires_at is None:
+        return False
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    issued_at = expires_at - RESET_TOKEN_TTL
+    return datetime.now(timezone.utc) - issued_at < RESET_EMAIL_COOLDOWN
 
 
 def send_password_email(email: str, token: str) -> None:
@@ -300,12 +319,11 @@ def request_password_reset(payload: dict, db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail="O envio de e-mail ainda não está configurado")
     email = str(payload.get("email", "")).strip().lower()
     user = db.scalar(select(User).where(User.email == email))
-    if user and user.active:
-        token = secrets.token_urlsafe(32)
-        user.reset_token_hash = hashlib.sha256(token.encode()).hexdigest()
-        user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    if user and user.active and not reset_email_recently_sent(user):
+        token = issue_reset_token(user)
         db.commit()
         send_password_email(user.email, token)
+    # Mesma resposta com ou sem envio, para não revelar quais e-mails existem nem o intervalo de espera.
     return {"message": "Se a conta estiver cadastrada, será enviado um link de redefinição."}
 
 
