@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update, func
@@ -25,6 +25,7 @@ from .audit import (
 )
 from .database import get_db
 from .models import AuditLog, AuditLogViewer, History, Project, ProjectResponsible, ProjectView, Unit, User
+from .throttle import client_ip, clear_login_failures, ensure_login_allowed, record_login_failure, register_signup_attempt
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
 
 router = APIRouter()
@@ -243,7 +244,8 @@ def send_password_email(email: str, token: str) -> None:
 
 
 @router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
-def signup(payload: SignupPayload, db: Session = Depends(get_db)):
+def signup(payload: SignupPayload, request: Request, db: Session = Depends(get_db)):
+    register_signup_attempt(db, client_ip(request))
     email = payload.email.strip().lower()
     if "@" not in email:
         raise HTTPException(status_code=422, detail="Informe um e-mail válido")
@@ -256,10 +258,15 @@ def signup(payload: SignupPayload, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/login")
-def login(payload: LoginPayload, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
+def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    ip = client_ip(request)
+    ensure_login_allowed(db, email, ip)
+    user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
+        record_login_failure(db, email, ip)
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
+    clear_login_failures(db, email)
     if not user.active:
         raise HTTPException(status_code=403, detail="Esta conta está inativa. Solicite a reativação a um administrador.")
     if not user.approved:

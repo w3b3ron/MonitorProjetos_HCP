@@ -115,6 +115,21 @@ class AuditLogViewer(Base):
     user_id: Mapped[str] = mapped_column(String(36), primary_key=True, index=True)
 
 
+class AuthAttempt(Base):
+    """Tentativas de autenticação recentes, para bloquear tentativas repetidas de senha (kind: login_failed | signup)."""
+    __tablename__ = "auth_attempts"
+    __table_args__ = (
+        Index("ix_auth_attempts_email_kind_created", "email", "kind", "created_at"),
+        Index("ix_auth_attempts_ip_kind_created", "ip", "kind", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    email: Mapped[str] = mapped_column(String(320), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
 class ProjectView(Base):
     __tablename__ = "project_views"
 
