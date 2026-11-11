@@ -458,8 +458,11 @@ function openPasswordModal(recovery = false) {
     ? 'Escolha uma nova senha para sua conta.'
     : 'Use pelo menos 12 caracteres para proteger sua conta.';
   document.getElementById('password-modal-cancel').classList.toggle('hidden', recovery);
+  // Pelo link de redefinição não há senha atual; na troca normal ela é obrigatória.
+  document.getElementById('current-password-field').classList.toggle('hidden', recovery);
+  document.getElementById('current-password').required = !recovery;
   modal.classList.remove('hidden');
-  document.getElementById('new-password').focus();
+  document.getElementById(recovery ? 'new-password' : 'current-password').focus();
 }
 
 function closePasswordModal() {
@@ -472,10 +475,12 @@ async function saveOwnPassword(event) {
   const recovery = new URLSearchParams(window.location.search).has('reset_token');
   const password = document.getElementById('new-password').value;
   const confirmation = document.getElementById('new-password-confirm').value;
+  const currentPassword = document.getElementById('current-password').value;
+  if (!recovery && !currentPassword) return showToast('Informe a senha atual.');
   if (password.length < 12) return showToast('A senha deve ter pelo menos 12 caracteres.');
   if (password !== confirmation) return showToast('As senhas não coincidem.');
 
-  const { error } = await appApiClient.auth.updateUser({ password });
+  const { error } = await appApiClient.auth.updateUser(recovery ? { password } : { password, current_password: currentPassword });
   if (error) return showToast('Erro ao alterar senha: ' + error.message);
   closePasswordModal();
   if (recovery) {

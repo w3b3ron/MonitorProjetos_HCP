@@ -40,6 +40,11 @@ def initialize_database():
             if column not in history_columns:
                 connection.execute(text(f"ALTER TABLE history ADD COLUMN {column} DATE"))
 
+    user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+    if "session_version" not in user_columns:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"))
+
     view_columns = {column["name"] for column in inspect(engine).get_columns("project_views")}
     if "changes_seen_at" not in view_columns:
         with engine.begin() as connection:

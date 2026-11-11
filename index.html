@@ -654,6 +654,7 @@
     <div class="absolute inset-x-0 bottom-0 md:inset-0 md:flex md:items-center md:justify-center p-0 md:p-6">
       <form id="password-form" class="relative bg-white rounded-t-2xl md:rounded-2xl shadow-2xl w-full md:max-w-md p-5 space-y-4">
         <div><h2 id="password-modal-title" class="font-semibold text-slate-800">Alterar senha</h2><p id="password-modal-description" class="text-sm text-slate-500 mt-1"></p></div>
+        <label id="current-password-field" class="block text-sm text-slate-600">Senha atual<input id="current-password" type="password" autocomplete="current-password" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200"></label>
         <label class="block text-sm text-slate-600">Nova senha<input id="new-password" type="password" minlength="12" autocomplete="new-password" required class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200"></label>
         <label class="block text-sm text-slate-600">Confirme a nova senha<input id="new-password-confirm" type="password" minlength="12" autocomplete="new-password" required class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200"></label>
         <div class="flex gap-2"><button type="button" id="password-modal-cancel" onclick="closePasswordModal()" class="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-sm">Cancelar</button><button type="submit" class="flex-1 px-3 py-2 rounded-lg bg-brand-600 text-white text-sm font-medium">Salvar senha</button></div>

@@ -44,15 +44,18 @@ def verify_password(password: str, encoded: str | None) -> bool:
         return False
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, session_version: int = 0) -> str:
     header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
-    payload = _b64url(json.dumps({"sub": user_id, "exp": int(time.time()) + TOKEN_LIFETIME_SECONDS}, separators=(",", ":")).encode())
+    payload = _b64url(json.dumps(
+        {"sub": user_id, "sv": int(session_version or 0), "exp": int(time.time()) + TOKEN_LIFETIME_SECONDS},
+        separators=(",", ":"),
+    ).encode())
     signing_input = f"{header}.{payload}"
     signature = hmac.new(JWT_SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
     return f"{signing_input}.{_b64url(signature)}"
 
 
-def _decode_access_token(token: str) -> str | None:
+def _decode_access_token(token: str) -> tuple[str, int] | None:
     try:
         header, payload, signature = token.split(".", 2)
         signing_input = f"{header}.{payload}"
@@ -62,7 +65,8 @@ def _decode_access_token(token: str) -> str | None:
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
         if int(data.get("exp", 0)) <= int(time.time()):
             return None
-        return str(data.get("sub", "")) or None
+        user_id = str(data.get("sub", ""))
+        return (user_id, int(data.get("sv", 0))) if user_id else None
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
 
@@ -71,9 +75,10 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    user_id = _decode_access_token(credentials.credentials) if credentials else None
-    user = db.get(User, user_id) if user_id else None
-    if user is None:
+    decoded = _decode_access_token(credentials.credentials) if credentials else None
+    user = db.get(User, decoded[0]) if decoded else None
+    # Token emitido antes de uma troca de senha ou inativação (versão diferente) deixa de valer.
+    if user is None or decoded[1] != (user.session_version or 0):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sessão inválida ou expirada")
     if not user.active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Esta conta está inativa")

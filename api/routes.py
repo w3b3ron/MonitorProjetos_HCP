@@ -45,6 +45,10 @@ class PasswordPayload(BaseModel):
     password: str = Field(min_length=12, max_length=256)
 
 
+class ChangePasswordPayload(PasswordPayload):
+    current_password: str = Field(min_length=1, max_length=256)
+
+
 class ProjectPayload(BaseModel):
     id: str
     nome: str
@@ -271,7 +275,7 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=403, detail="Esta conta está inativa. Solicite a reativação a um administrador.")
     if not user.approved:
         raise HTTPException(status_code=403, detail="Cadastro pendente de aprovação pelo administrador.")
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user_dict(user)}
+    return {"access_token": create_access_token(user.id, user.session_version), "token_type": "bearer", "user": user_dict(user)}
 
 
 @router.get("/auth/me")
@@ -280,10 +284,21 @@ def get_session(user: User = Depends(get_current_user)):
 
 
 @router.post("/auth/password")
-def change_password(payload: PasswordPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def change_password(payload: ChangePasswordPayload, request: Request, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ip = client_ip(request)
+    # Quem está com uma sessão aberta também não pode adivinhar a senha atual sem limite.
+    ensure_login_allowed(db, user.email, ip)
+    if not verify_password(payload.current_password, user.password_hash):
+        record_login_failure(db, user.email, ip)
+        raise HTTPException(status_code=400, detail="A senha atual está incorreta")
+    if payload.password == payload.current_password:
+        raise HTTPException(status_code=422, detail="A nova senha deve ser diferente da senha atual")
     user.password_hash = hash_password(payload.password)
+    user.session_version = (user.session_version or 0) + 1  # encerra as outras sessões abertas
     db.commit()
-    return {"message": "Senha alterada com sucesso"}
+    clear_login_failures(db, user.email)
+    # Devolve um token novo para que esta sessão continue ativa.
+    return {"message": "Senha alterada com sucesso", "access_token": create_access_token(user.id, user.session_version)}
 
 @router.get("/projects")
 def get_projects(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
@@ -377,12 +392,16 @@ def confirm_password_reset(payload: dict, db: Session = Depends(get_db)):
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     user = db.scalar(select(User).where(User.reset_token_hash == token_hash))
     now = datetime.now(timezone.utc)
-    if user is None or user.reset_token_expires_at is None or user.reset_token_expires_at < now:
+    expires_at = user.reset_token_expires_at if user else None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if user is None or expires_at is None or expires_at < now:
         raise HTTPException(status_code=400, detail="Link de redefinição inválido ou expirado")
     password = str(payload.get("password", ""))
     if len(password) < 12:
         raise HTTPException(status_code=422, detail="A senha deve ter pelo menos 12 caracteres")
     user.password_hash = hash_password(password)
+    user.session_version = (user.session_version or 0) + 1
     user.reset_token_hash = None
     user.reset_token_expires_at = None
     db.commit()
@@ -793,6 +812,8 @@ def manage_user(payload: UserActionPayload, db: Session = Depends(get_db), actor
             raise HTTPException(status_code=409, detail="Não é possível inativar sua própria conta")
         if not activating:
             ensure_another_admin(db, user)
+        if not activating:
+            user.session_version = (user.session_version or 0) + 1
         user.active = activating
     elif payload.action == "delete":
         if user.id == actor.id:

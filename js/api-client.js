@@ -241,6 +241,8 @@ const apiClient = {
         const path = resetToken ? '/auth/password-reset/confirm' : '/auth/password';
         const body = resetToken ? { ...payload, token: resetToken } : payload;
         const data = await apiRequest(path, { method: 'POST', body });
+        // A troca de senha encerra as demais sessões; o servidor devolve um token novo para esta.
+        if (data && data.access_token) localStorage.setItem(API_TOKEN_KEY, data.access_token);
         if (resetToken) history.replaceState(null, '', window.location.pathname);
         return { data, error: null };
       } catch (error) {
