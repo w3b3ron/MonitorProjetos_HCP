@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Monitor de Projetos HCP — Novidades da versão 1.1.0</title>
+<style>
+@page { size: A4; margin: 18mm 17mm; }
+:root { --ink:#1e293b; --muted:#64748b; --line:#e2e8f0; --brand:#0f766e; --soft:#f1f5f9; --warn:#b45309; }
+* { box-sizing:border-box; }
+body { font: 10.5pt/1.5 "Segoe UI", Arial, sans-serif; color:var(--ink); margin:0; }
+h1 { font-size:22pt; margin:0 0 4pt; color:var(--brand); }
+.sub { color:var(--muted); margin:0 0 14pt; }
+h2 { font-size:14pt; margin:20pt 0 6pt; padding-bottom:3pt; border-bottom:2px solid var(--brand); break-after:avoid; }
+h3 { font-size:11pt; margin:12pt 0 3pt; break-after:avoid; }
+p { margin:4pt 0; } ul,ol { margin:4pt 0 4pt 16pt; padding:0; } li { margin:2pt 0; }
+table { border-collapse:collapse; width:100%; margin:8pt 0; font-size:9.5pt; break-inside:avoid; }
+th,td { border:1px solid var(--line); padding:4pt 6pt; text-align:left; vertical-align:top; }
+th { background:var(--soft); }
+.box { background:var(--soft); border-left:3px solid var(--brand); padding:6pt 9pt; margin:8pt 0; break-inside:avoid; }
+.box.warn { border-left-color:var(--warn); }
+code { background:var(--soft); padding:0 3pt; border-radius:2pt; font-size:9.5pt; }
+.new { break-before:page; }
+</style></head><body>
+
+<h1>Novidades da versão 1.1.0</h1>
+<p class="sub">Anexo ao Manual do Monitor de Projetos HCP · Novembro de 2026</p>
+
+<p>Este anexo descreve o que mudou desde a última versão do manual. As telas e os fluxos que não aparecem aqui continuam como no manual principal.</p>
+
+<table>
+<tr><th>Novidade</th><th>Quem percebe</th><th>Onde ver</th></tr>
+<tr><td>Datas de início e fim nas atividades</td><td>Todos</td><td>Atividade, cronograma, situação do projeto</td></tr>
+<tr><td>Log de alterações</td><td>Administrador e responsáveis</td><td>Menu Alterações, aba no projeto, Dashboard</td></tr>
+<tr><td>Senha atual ao trocar a senha</td><td>Todos</td><td>Alterar senha</td></tr>
+<tr><td>Bloqueio após erros de senha</td><td>Todos</td><td>Tela de entrada</td></tr>
+<tr><td>Autor da atividade automático</td><td>Todos</td><td>Atividade</td></tr>
+<tr><td>Aviso de edição simultânea</td><td>Todos</td><td>Atividade</td></tr>
+<tr><td>Versão e data no rodapé</td><td>Todos</td><td>Rodapé do site</td></tr>
+<tr><td>Backup diário do banco</td><td>Equipe de TI</td><td>Servidor</td></tr>
+</table>
+
+<h2>1. Datas de início e fim nas atividades</h2>
+<p>Cada atividade pode ter data de <b>início</b> e de <b>fim</b>. Quando preenchidas, elas entram no cálculo do prazo do projeto e aparecem no cronograma, onde cada projeto pode ser expandido para mostrar suas atividades.</p>
+<table>
+<tr><th>Situação da atividade</th><th>Como é sinalizada</th></tr>
+<tr><td>Fim próximo, seguindo a regra padrão de aviso dos projetos</td><td>Atenção</td></tr>
+<tr><td>Fim vencido e atividade não concluída</td><td>Atraso na atividade; o projeto também passa a constar como em atraso</td></tr>
+</table>
+<div class="box"><b>Fim da atividade depois do fim do projeto.</b> Ao salvar, o sistema pergunta se deve atualizar a data final do projeto e recalcular o prazo. Se você escolher <b>sim</b>, a atividade é salva e o fim do projeto é ajustado, e essa mudança fica registrada no log. Se escolher <b>não</b>, o sistema pede que a data da atividade seja corrigida antes de salvar.</div>
+
+<h2>2. Log de alterações</h2>
+<p>Todo ajuste feito em projetos fica registrado com <b>data e hora, autor e o valor anterior e o novo de cada campo</b>. Os registros são somente leitura: ninguém, inclusive o administrador, consegue editar ou apagar uma linha do log. Ele sobrevive à exclusão do projeto ou do usuário.</p>
+<h3>O que é registrado</h3>
+<ul>
+<li>Criação, edição e exclusão de projetos.</li>
+<li>Atividades criadas, editadas e excluídas.</li>
+<li>Responsáveis incluídos e removidos (inclusive quando o usuário é excluído).</li>
+<li>Ajuste do fim do projeto por uma atividade e mudança automática de status, indicada como feita pelo "Sistema".</li>
+<li>Unidade renomeada, vista como alteração nos projetos que usavam a unidade.</li>
+</ul>
+<h3>Quem vê o quê</h3>
+<table>
+<tr><th>Perfil</th><th>Acesso</th></tr>
+<tr><td>Administrador</td><td>Tudo, em todos os projetos.</td></tr>
+<tr><td>Responsável pelo projeto</td><td>As alterações dos projetos em que consta como responsável.</td></tr>
+<tr><td>Demais usuários</td><td>Não veem o log.</td></tr>
+</table>
+<h3>Onde encontrar</h3>
+<ul>
+<li><b>Menu Alterações:</b> lista completa, com filtros por projeto, usuário, tipo de alteração e período, e botão <i>Carregar mais</i>. No celular, o acesso é pelo link <i>Ver log completo</i> do Dashboard.</li>
+<li><b>Aba Alterações</b> dentro do projeto, visível ao administrador e aos responsáveis.</li>
+<li><b>Dashboard, bloco Últimas alterações:</b> a alteração mais recente de cada projeto.</li>
+<li><b>Aviso de novidades:</b> o responsável vê "Novas alterações desde sua última visita", com o número de alterações por projeto e um selo no menu. Abrir a aba Alterações do projeto marca as novidades como vistas. As alterações feitas pelo próprio usuário não contam como novidade.</li>
+</ul>
+<div class="box warn">O log começa a valer na data da atualização; não há histórico das alterações anteriores. Criar, aprovar ou mudar o papel de usuários e criar unidades não geram registro próprio.</div>
+
+<h2 class="new">3. Segurança da conta</h2>
+<h3>Alterar senha</h3>
+<p>Em <b>Alterar senha</b>, informe agora a <b>senha atual</b>, a nova senha (mínimo de 12 caracteres, diferente da atual) e a confirmação. Ao trocar a senha, as demais sessões abertas em outros computadores ou navegadores são encerradas e a sessão em uso continua. O mesmo vale ao redefinir a senha pelo link recebido por e-mail. Quem tiver a conta inativada também perde as sessões abertas, e elas não voltam se a conta for reativada: é preciso entrar de novo.</p>
+<p>Pelo link de redefinição enviado por e-mail (Esqueci minha senha ou Enviar acesso), o campo de senha atual não aparece.</p>
+<h3>Bloqueio após erros de senha</h3>
+<p>Depois de <b>5 erros seguidos</b> de senha para o mesmo e-mail, o acesso daquela conta fica bloqueado por <b>15 minutos</b>, mesmo que a senha certa seja digitada nesse período. A mensagem informa o tempo de espera. Um acesso bem-sucedido zera a contagem. A troca de senha também limita erros da senha atual. Há ainda um limite de pedidos de cadastro por origem (10 por hora). Se o bloqueio atingir alguém por engano, basta aguardar o prazo; a equipe de TI pode ajustar os limites no servidor.</p>
+<h3>Autor da atividade</h3>
+<p>O campo <b>Autor</b> de uma atividade não é mais digitado: o sistema grava o nome de quem está conectado, e o campo fica somente leitura. As atividades antigas mantêm o autor que já tinham.</p>
+<h3>Lista de usuários</h3>
+<p>Usuários que não são administradores deixaram de ver e-mail e perfil dos demais. Continuam vendo os nomes necessários para escolher responsáveis e ler o log.</p>
+
+<h2>4. Edição simultânea de atividades</h2>
+<p>Se duas pessoas abrem a mesma atividade e a primeira salva, a segunda recebe o aviso <i>"Esta atividade foi alterada por outra pessoa desde que você a abriu. Feche, reabra a atividade e tente novamente."</i> Assim, uma alteração não sobrescreve a outra sem querer. Os projetos já tinham essa proteção.</p>
+
+<h2>5. Versão no rodapé</h2>
+<p>O rodapé mostra a versão do sistema (<b>MonitorProjetos v1.1.0</b>). Se o site e a API estiverem em versões diferentes, o sistema avisa. Isso indica que algum arquivo não foi atualizado no servidor, e a equipe de TI deve conferir a atualização. Após cada atualização, os usuários devem pressionar <b>Ctrl+F5</b>.</p>
+
+<h2 class="new">6. Para a equipe de TI</h2>
+<table>
+<tr><th>Tema</th><th>O que mudou</th></tr>
+<tr><td>Chave de segurança</td><td>A API só inicia com <code>JWT_SECRET_KEY</code> definida, com 64 caracteres hexadecimais. Não existe mais chave padrão no código.</td></tr>
+<tr><td>Banco de dados</td><td>Na primeira inicialização após a atualização, a API cria sozinha as tabelas <code>audit_log</code>, <code>audit_log_viewers</code> e <code>auth_attempts</code> e as colunas novas (<code>session_version</code> em usuários, <code>changes_seen_at</code> em visualizações de projeto, atualização de atividades). Nenhum dado existente é alterado.</td></tr>
+<tr><td>Estilos e fonte</td><td>O site não depende mais da internet para carregar estilos e fonte: tudo vem da pasta <code>css\</code>.</td></tr>
+<tr><td>Cabeçalhos de segurança</td><td>Modelo de configuração para o IIS em <code>deploy\web.config.cabecalhos.xml</code> (e já incluídos no Nginx do Docker).</td></tr>
+<tr><td>Bloqueio de login</td><td>Variáveis opcionais: <code>LOGIN_MAX_FAILURES_PER_EMAIL</code>, <code>LOGIN_MAX_FAILURES_PER_IP</code>, <code>LOGIN_LOCK_MINUTES</code>, <code>SIGNUP_MAX_PER_IP_PER_HOUR</code>. Se houver um proxy reverso na frente da API, defina <code>TRUST_PROXY_HEADERS=true</code> para contar o endereço real de cada usuário.</td></tr>
+<tr><td>Backup</td><td>Scripts em <code>deploy\backup\</code> para backup diário com <code>pg_dump</code> e restauração de teste, com guia de agendamento no <code>LEIA-ME.md</code>.</td></tr>
+<tr><td>Dependências</td><td>Pacotes de teste ficam em <code>requirements-dev.txt</code>; a produção usa só <code>api\requirements.txt</code>.</td></tr>
+<tr><td>Testes</td><td>Os testes automáticos rodam a cada envio ao GitHub.</td></tr>
+</table>
+<div class="box">Depois de copiar os arquivos, reinicie a API, confira o rodapé (v1.1.0 igual nos dois lados) e entre como administrador para abrir o menu Alterações.</div>
+</body></html>
