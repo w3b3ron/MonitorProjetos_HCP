@@ -11,6 +11,9 @@ let CURRENT_IS_ADMIN = false;
 let CURRENT_USER_ID = null;
 
 let currentProjectId = null;
+// Versão dos arquivos do site; deve ser igual à de api/version.py (um teste confere).
+const APP_VERSION = '1.1.0';
+const APP_RELEASED = '2026-11-11';
 let projectVersionAtOpen = null; // Para controle de concorrência
 let activityVersionAtOpen = null; // Versão da atividade aberta para edição
 let projectIdAtOpen = null;
@@ -2228,3 +2231,29 @@ async function loadAuditView(reset) {
     list.innerHTML = '<p class="py-3 text-sm text-red-600">Não foi possível carregar o log de alterações.</p>';
   }
 }
+
+
+// ========== VERSÃO ==========
+function formatReleaseDate(value) {
+  const parts = String(value || '').split('-');
+  return parts.length === 3 ? parts[2] + '/' + parts[1] + '/' + parts[0] : '';
+}
+
+async function showAppVersion() {
+  let text = 'MonitorProjetos v' + APP_VERSION + ' · ' + formatReleaseDate(APP_RELEASED);
+  let mismatch = false;
+  try {
+    const { data } = await appApiClient.get('/version');
+    if (data && data.version && data.version !== APP_VERSION) {
+      text += ' · API v' + data.version + ' (versões diferentes: confira os arquivos do servidor)';
+      mismatch = true;
+    }
+  } catch (error) {
+    console.warn('Não foi possível consultar a versão da API:', error);
+  }
+  document.querySelectorAll('.app-version').forEach(element => {
+    element.textContent = text;
+    element.classList.toggle('text-amber-400', mismatch);
+  });
+}
+showAppVersion();

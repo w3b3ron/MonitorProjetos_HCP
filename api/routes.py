@@ -26,6 +26,7 @@ from .audit import (
 from .database import get_db
 from .models import AuditLog, AuditLogViewer, History, Project, ProjectResponsible, ProjectView, Unit, User
 from .throttle import client_ip, clear_login_failures, ensure_login_allowed, record_login_failure, register_signup_attempt
+from .version import APP_RELEASED, APP_VERSION
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
 
 router = APIRouter()
@@ -282,6 +283,12 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
     if not user.approved:
         raise HTTPException(status_code=403, detail="Cadastro pendente de aprovação pelo administrador.")
     return {"access_token": create_access_token(user.id, user.session_version), "token_type": "bearer", "user": user_dict(user)}
+
+
+@router.get("/version")
+def get_version():
+    """Pública: permite conferir se a API e os arquivos do site estão na mesma versão."""
+    return {"version": APP_VERSION, "released": APP_RELEASED}
 
 
 @router.get("/auth/me")
