@@ -12,6 +12,7 @@ let CURRENT_USER_ID = null;
 
 let currentProjectId = null;
 let projectVersionAtOpen = null; // Para controle de concorrência
+let activityVersionAtOpen = null; // Versão da atividade aberta para edição
 let projectIdAtOpen = null;
 let updateTasks = [];
 let completedProjectsExpanded = false;
@@ -1182,6 +1183,7 @@ function openUpdateForm(historyId = null) {
     if (!h) return showToast('Atividade não encontrada');
     document.getElementById('form-update').querySelector('h3').textContent = 'Editar atividade';
     document.getElementById('upd-history-id').value = h.id;
+    activityVersionAtOpen = h.updated_at || null;
     document.getElementById('upd-data').value = h.data_evento || h.data || '';
     document.getElementById('upd-inicio').value = h.inicio || '';
     document.getElementById('upd-fim').value = h.fim || '';
@@ -1194,6 +1196,7 @@ function openUpdateForm(historyId = null) {
   } else {
     document.getElementById('form-update').querySelector('h3').textContent = 'Nova atividade';
     document.getElementById('upd-history-id').value = '';
+    activityVersionAtOpen = null;
     document.getElementById('upd-data').value = todayISO();
     document.getElementById('upd-inicio').value = '';
     document.getElementById('upd-fim').value = '';
@@ -1341,7 +1344,7 @@ async function saveUpdate(e) {
 
   try {
     if (hid) {
-      const { error } = await appApiClient.from('history').update(item).eq('id', hid);
+      const { error } = await appApiClient.from('history').update({ ...item, expected_updated_at: activityVersionAtOpen }).eq('id', hid);
       if (error) throw error;
     } else {
       const { error } = await appApiClient.from('history').insert([item]);
@@ -1360,6 +1363,14 @@ async function saveUpdate(e) {
     if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
   } catch (err) {
     console.error(err);
+    if (err.status === 409) {
+      // Outra pessoa alterou a atividade: recarrega os dados para a pessoa ver a versão atual antes de editar de novo.
+      alert(err.message);
+      await loadData();
+      closeUpdateForm();
+      openModal(pid);
+      return;
+    }
     alert('Erro ao salvar atividade: ' + err.message);
   }
 }

@@ -1,4 +1,4 @@
-"""O autor da atividade é sempre o usuário logado; o texto enviado pelo navegador é ignorado."""
+"""Atividades: o autor é sempre o usuário logado e edições simultâneas são detectadas."""
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -49,6 +49,7 @@ def env():
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_current_user] = override_user
     client = TestClient(app)
+    client.session_factory = Session
     client.as_user = lambda uid: state.__setitem__("user", uid)
     client.post("/api/projects", json={"id": "P1", "nome": "Projeto", "responsible_ids": ["ana", "bia"]})
     return client
@@ -85,3 +86,39 @@ def test_editing_keeps_the_original_author(env):
     assert edited.json()["autor"] == "Ana Souza" and edited.json()["descricao"] == "Revisado"
     items = env.get("/api/audit-log", params={"action": "activity_updated"}).json()["items"]
     assert all(change["campo"] != "Autor" for change in items[0]["changes"])
+
+
+# --- conflito de edição nas atividades -------------------------------------------------------------------------------
+
+def test_editing_with_current_version_works_and_version_changes(env):
+    created = env.post("/api/history", json=activity()).json()
+    assert created["updated_at"]
+    edited = env.put(f"/api/history/{created['id']}", json=activity(descricao="Segunda", expected_updated_at=created["updated_at"]))
+    assert edited.status_code == 200
+
+
+def test_stale_version_is_refused_with_clear_message(env):
+    created = env.post("/api/history", json=activity()).json()
+    first = env.put(f"/api/history/{created['id']}", json=activity(descricao="Pessoa A", expected_updated_at=created["updated_at"]))
+    assert first.status_code == 200
+    # A segunda pessoa abriu a atividade antes e ainda tem a versão antiga
+    second = env.put(f"/api/history/{created['id']}", json=activity(descricao="Pessoa B", expected_updated_at=created["updated_at"]))
+    assert second.status_code == 409 and "outra pessoa" in second.json()["detail"]
+    current = [h for h in env.get("/api/history").json() if h["id"] == created["id"]][0]
+    assert current["descricao"] == "Pessoa A"
+    retry = env.put(f"/api/history/{created['id']}", json=activity(descricao="Pessoa B", expected_updated_at=current["updated_at"]))
+    assert retry.status_code == 200
+
+
+def test_legacy_activity_without_version_can_be_edited(env):
+    from api.models import History
+    created = env.post("/api/history", json=activity()).json()
+    with env.session_factory() as db:
+        db.query(History).filter_by(id=created["id"]).update({"updated_at": None})
+        db.commit()
+    assert env.put(f"/api/history/{created['id']}", json=activity(descricao="Antiga", expected_updated_at=created["updated_at"])).status_code == 200
+
+
+def test_request_without_version_still_works(env):
+    created = env.post("/api/history", json=activity()).json()
+    assert env.put(f"/api/history/{created['id']}", json=activity(descricao="Sem versão")).status_code == 200

@@ -71,6 +71,7 @@ class HistoryPayload(BaseModel):
     inicio: date | None = None
     fim: date | None = None
     autor: str = ""  # ignorado: o servidor grava quem está logado
+    expected_updated_at: datetime | None = None
     descricao: str
     proxima_acao: str = ""
     status_apos: str = "Não iniciado"
@@ -140,7 +141,7 @@ def project_dict(project: Project) -> dict:
 def history_dict(item: History) -> dict:
     return {key: getattr(item, key) for key in (
         "id", "projeto_id", "data_evento", "inicio", "fim", "autor", "descricao", "proxima_acao",
-        "status_apos", "relacao", "tarefas")}
+        "status_apos", "relacao", "tarefas", "updated_at")}
 
 
 def require_project_editor(db: Session, user: User, project_id: str) -> Project:
@@ -441,18 +442,22 @@ def create_project(payload: ProjectPayload, db: Session = Depends(get_db), user:
     return project_dict(project)
 
 
+def ensure_not_stale(current: datetime | None, expected: datetime | None, message: str) -> None:
+    """Recusa a gravação (409) se o registro mudou depois que a pessoa o abriu. Sem versão dos dois lados, não compara."""
+    if not expected or not current:
+        return
+    if current.tzinfo is None and expected.tzinfo:
+        current = current.replace(tzinfo=timezone.utc)
+    elif expected.tzinfo is None and current.tzinfo:
+        expected = expected.replace(tzinfo=timezone.utc)
+    if current != expected:
+        raise HTTPException(status_code=409, detail=message)
+
+
 @router.put("/projects/{project_id}")
 def update_project(project_id: str, payload: ProjectPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = require_project_editor(db, user, project_id)
-    expected = payload.expected_updated_at
-    current = project.updated_at
-    if expected and current:
-        if current.tzinfo is None and expected.tzinfo:
-            current = current.replace(tzinfo=timezone.utc)
-        elif expected.tzinfo is None and current.tzinfo:
-            expected = expected.replace(tzinfo=timezone.utc)
-        if current != expected:
-            raise HTTPException(status_code=409, detail="Este projeto foi alterado desde que você o abriu. Reabra e tente novamente.")
+    ensure_not_stale(project.updated_at, payload.expected_updated_at, "Este projeto foi alterado desde que você o abriu. Reabra e tente novamente.")
 
     values = payload.model_dump(exclude={"expected_updated_at", "responsible_ids"})
     if project_id != payload.id:
@@ -525,7 +530,7 @@ def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user:
     project = require_project_editor(db, user, payload.projeto_id)
     old_end = project.fim
     extended = apply_activity_deadline(project, payload)
-    values = payload.model_dump(exclude={"atualizar_fim_projeto"})
+    values = payload.model_dump(exclude={"atualizar_fim_projeto", "expected_updated_at"})
     values["autor"] = actor_name_of(user)  # o autor é sempre quem está logado, nunca o texto enviado
     item = History(**values)
     db.add(item)
@@ -550,12 +555,13 @@ def update_history(history_id: int, payload: HistoryPayload, db: Session = Depen
     require_project_editor(db, user, item.projeto_id)
     if item.projeto_id != payload.projeto_id:
         raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
+    ensure_not_stale(item.updated_at, payload.expected_updated_at, "Esta atividade foi alterada por outra pessoa desde que você a abriu. Feche, reabra a atividade e tente novamente.")
     project = db.get(Project, item.projeto_id)
     old_end = project.fim
     extended = apply_activity_deadline(project, payload)
     before, before_tasks = snapshot(item, ACTIVITY_FIELDS), copy.deepcopy(item.tarefas)
     # O autor original é preservado: editar uma atividade não muda quem a registrou.
-    for key, value in payload.model_dump(exclude={"atualizar_fim_projeto", "autor"}).items():
+    for key, value in payload.model_dump(exclude={"atualizar_fim_projeto", "autor", "expected_updated_at"}).items():
         setattr(item, key, value)
     changes = diff_fields(before, snapshot(item, ACTIVITY_FIELDS), ACTIVITY_FIELDS) + diff_tasks(before_tasks, item.tarefas)
     if changes:

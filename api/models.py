@@ -64,6 +64,11 @@ class History(Base):
     status_apos: Mapped[str] = mapped_column(String(80), default="Não iniciado")
     relacao: Mapped[str] = mapped_column(String(100), default="")
     tarefas: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    # Versão do registro, para avisar quando duas pessoas editam a mesma atividade (registros antigos ficam sem valor).
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+        default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc),
+    )
 
     project: Mapped[Project] = relationship(back_populates="history")
 

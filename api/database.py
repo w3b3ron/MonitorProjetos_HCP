@@ -37,6 +37,8 @@ def initialize_database():
         for column in ("inicio", "fim"):
             if column not in history_columns:
                 connection.execute(text(f"ALTER TABLE history ADD COLUMN {column} DATE"))
+        if "updated_at" not in history_columns:
+            connection.execute(text("ALTER TABLE history ADD COLUMN updated_at TIMESTAMP WITH TIME ZONE"))
 
     user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
     if "session_version" not in user_columns:
