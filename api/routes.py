@@ -126,6 +126,11 @@ def user_dict(user: User) -> dict:
             "role": user.role, "approved": user.approved, "active": user.active}
 
 
+def user_public_dict(user: User) -> dict:
+    name = (user.full_name or "").strip() or user.email.split("@", 1)[0]
+    return {"id": user.id, "full_name": name}
+
+
 def project_dict(project: Project) -> dict:
     return {key: getattr(project, key) for key in (
         "id", "nome", "tipo", "escopo", "unidades", "beneficios", "responsavel",
@@ -587,7 +592,7 @@ def delete_history(history_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.get("/profiles")
 def get_profiles(id: str | None = None, approved: bool | None = None, active: bool | None = None,
-                 db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+                 db: Session = Depends(get_db), viewer: User = Depends(get_current_user)):
     query = select(User).order_by(User.email)
     if id is not None:
         query = query.where(User.id == id)
@@ -595,7 +600,12 @@ def get_profiles(id: str | None = None, approved: bool | None = None, active: bo
         query = query.where(User.approved.is_(approved))
     if active is not None:
         query = query.where(User.active.is_(active))
-    return [user_dict(user) for user in db.scalars(query).all()]
+    users = db.scalars(query).all()
+    if viewer.role == "admin":
+        return [user_dict(user) for user in users]
+    # Quem não é administrador vê só o necessário para escolher responsáveis: o próprio cadastro completo
+    # e, dos demais, apenas id e nome (sem e-mail, papel ou situação da conta).
+    return [user_dict(user) if user.id == viewer.id else user_public_dict(user) for user in users]
 
 
 @router.patch("/profiles/{user_id}")
