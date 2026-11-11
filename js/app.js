@@ -1198,7 +1198,7 @@ function openUpdateForm(historyId = null) {
     document.getElementById('upd-inicio').value = '';
     document.getElementById('upd-fim').value = '';
     const currentUserName = USERS.find(user => user.id === CURRENT_USER_ID)?.full_name?.trim();
-    document.getElementById('upd-autor').value = currentUserName || '';
+    document.getElementById('upd-autor').value = currentUserName || USERS.find(user => user.id === CURRENT_USER_ID)?.email || '';
     document.getElementById('upd-texto').value = '';
     document.getElementById('upd-proxima').value = '';
     document.getElementById('upd-status').value = 'Em andamento';
@@ -1318,7 +1318,7 @@ async function saveUpdate(e) {
     }))
   };
 
-  if (!item.autor || !item.descricao) return;
+  if (!item.descricao) return;
 
   // Atividade que termina depois do fim do projeto: o prazo do projeto precisa acompanhar.
   const project = DATA.projects.find(x => x.id === pid);

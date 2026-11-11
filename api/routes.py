@@ -70,7 +70,7 @@ class HistoryPayload(BaseModel):
     data_evento: date
     inicio: date | None = None
     fim: date | None = None
-    autor: str
+    autor: str = ""  # ignorado: o servidor grava quem está logado
     descricao: str
     proxima_acao: str = ""
     status_apos: str = "Não iniciado"
@@ -520,7 +520,9 @@ def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user:
     project = require_project_editor(db, user, payload.projeto_id)
     old_end = project.fim
     extended = apply_activity_deadline(project, payload)
-    item = History(**payload.model_dump(exclude={"atualizar_fim_projeto"}))
+    values = payload.model_dump(exclude={"atualizar_fim_projeto"})
+    values["autor"] = actor_name_of(user)  # o autor é sempre quem está logado, nunca o texto enviado
+    item = History(**values)
     db.add(item)
     db.flush()
     record_audit(
@@ -547,7 +549,8 @@ def update_history(history_id: int, payload: HistoryPayload, db: Session = Depen
     old_end = project.fim
     extended = apply_activity_deadline(project, payload)
     before, before_tasks = snapshot(item, ACTIVITY_FIELDS), copy.deepcopy(item.tarefas)
-    for key, value in payload.model_dump(exclude={"atualizar_fim_projeto"}).items():
+    # O autor original é preservado: editar uma atividade não muda quem a registrou.
+    for key, value in payload.model_dump(exclude={"atualizar_fim_projeto", "autor"}).items():
         setattr(item, key, value)
     changes = diff_fields(before, snapshot(item, ACTIVITY_FIELDS), ACTIVITY_FIELDS) + diff_tasks(before_tasks, item.tarefas)
     if changes:
