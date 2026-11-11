@@ -20,11 +20,9 @@ DEFAULT_UNITS = (
 
 
 def initialize_database():
-    from .security import hash_password
+    from .security import hash_password, jwt_secret
 
-    secret = os.getenv("JWT_SECRET_KEY", "")
-    if len(secret) < 64 or any(char not in "0123456789abcdefABCDEF" for char in secret):
-        raise RuntimeError("Configure JWT_SECRET_KEY com pelo menos 64 caracteres hexadecimais aleatórios")
+    jwt_secret()  # falha na inicialização se a chave não estiver configurada
     if "replace" in DATABASE_URL.lower():
         raise RuntimeError("Substitua o valor ilustrativo de POSTGRES_PASSWORD no arquivo .env")
 

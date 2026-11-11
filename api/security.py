@@ -14,9 +14,17 @@ from .models import User
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "local-development-only-change-this-key")
+SECRET_ERROR = "Configure JWT_SECRET_KEY com pelo menos 64 caracteres hexadecimais aleatórios"
 TOKEN_LIFETIME_SECONDS = 8 * 60 * 60
 PASSWORD_ITERATIONS = 310_000
+
+
+def jwt_secret() -> str:
+    """Chave de assinatura dos tokens, sempre vinda do ambiente. Não existe valor padrão no código."""
+    secret = os.getenv("JWT_SECRET_KEY", "")
+    if len(secret) < 64 or any(char not in "0123456789abcdefABCDEF" for char in secret):
+        raise RuntimeError(SECRET_ERROR)
+    return secret
 
 
 def _b64url(value: bytes) -> str:
@@ -51,7 +59,7 @@ def create_access_token(user_id: str, session_version: int = 0) -> str:
         separators=(",", ":"),
     ).encode())
     signing_input = f"{header}.{payload}"
-    signature = hmac.new(JWT_SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest()
+    signature = hmac.new(jwt_secret().encode(), signing_input.encode(), hashlib.sha256).digest()
     return f"{signing_input}.{_b64url(signature)}"
 
 
@@ -59,7 +67,7 @@ def _decode_access_token(token: str) -> tuple[str, int] | None:
     try:
         header, payload, signature = token.split(".", 2)
         signing_input = f"{header}.{payload}"
-        expected = _b64url(hmac.new(JWT_SECRET_KEY.encode(), signing_input.encode(), hashlib.sha256).digest())
+        expected = _b64url(hmac.new(jwt_secret().encode(), signing_input.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(signature, expected):
             return None
         data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
