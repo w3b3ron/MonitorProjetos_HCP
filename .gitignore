@@ -11,4 +11,4 @@ backups/
 *.dump
 *.backup
 *.sql.gz
-backup*.sql
+backup*.sqlnode_modules/

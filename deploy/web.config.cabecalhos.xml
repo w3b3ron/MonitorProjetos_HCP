@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Cabeçalhos de segurança para o IIS.
+  Se o site já tem um web.config, NÃO substitua o arquivo: copie apenas o bloco <httpProtocol> para dentro
+  de <system.webServer> do web.config existente. Teste em F12 > Rede > index.html > Cabeçalhos de resposta.
+
+  A Content-Security-Policy libera 'unsafe-inline' porque a tela usa onclick="..." e style="..." no HTML.
+  Ela bloqueia scripts, estilos e imagens vindos de outros sites e impede que a página seja aberta dentro de outro site.
+-->
+<configuration>
+  <system.webServer>
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Powered-By" />
+        <add name="X-Content-Type-Options" value="nosniff" />
+        <add name="X-Frame-Options" value="DENY" />
+        <add name="Referrer-Policy" value="same-origin" />
+        <add name="Permissions-Policy" value="camera=(), microphone=(), geolocation=()" />
+        <add name="Content-Security-Policy" value="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" />
+        <!-- Só habilite depois que o site abrir sempre por HTTPS:
+        <add name="Strict-Transport-Security" value="max-age=31536000" />
+        -->
+      </customHeaders>
+    </httpProtocol>
+  </system.webServer>
+</configuration>

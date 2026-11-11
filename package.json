@@ -1,0 +1,11 @@
+{
+  "name": "monitorprojetos-hcp",
+  "private": true,
+  "description": "Só para gerar o CSS do site. A API não usa Node.",
+  "scripts": {
+    "build:css": "tailwindcss -c tailwind.config.js -i tools/tailwind.input.css -o css/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

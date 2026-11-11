@@ -203,6 +203,12 @@ Cada atividade pode ter **início** e **fim** (os dois campos juntos, ou nenhum)
 
 A coluna é criada automaticamente na primeira inicialização da API (`history.inicio` e `history.fim`), sem apagar dados. Atividades antigas, sem datas, continuam funcionando e não afetam o prazo.
 
+## Estilos locais e cabeçalhos de segurança
+
+- O site não carrega nada da internet: o CSS do Tailwind (`css/tailwind.css`) e a fonte Inter (`css/fonts/`) ficam no próprio servidor.
+- Ao usar uma classe Tailwind nova no `index.html` ou nos arquivos de `js/`, gere o CSS de novo com `npm install` e `npm run build:css` (só na máquina de desenvolvimento; o servidor não precisa de Node) e publique o `css/tailwind.css` atualizado.
+- Cabeçalhos de segurança (CSP, X-Frame-Options, nosniff): para o IIS, copie o bloco de `deploy/web.config.cabecalhos.xml` para o `web.config` do site; para Nginx, já estão em `docker/nginx.conf`. A API também envia `X-Content-Type-Options`, `X-Frame-Options` e `Cache-Control: no-store`.
+
 ## Log de alterações
 
 Todo ajuste feito em projetos fica registrado em um log **somente leitura**: criação, edição (com valor anterior e novo de cada campo), exclusão, atividades criadas/editadas/excluídas, responsáveis incluídos/removidos, ajuste automático do fim do projeto e mudança automática de status. Cada registro guarda data/hora, autor e o nome do projeto, e sobrevive à exclusão do projeto ou do usuário.

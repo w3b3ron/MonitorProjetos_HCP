@@ -16,6 +16,17 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="HCP Monitoramento API", lifespan=lifespan)
 
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Cache-Control", "no-store")  # respostas da API nunca ficam em cache
+    return response
+
+
 app.include_router(routes.router, prefix="/api")
 
 @app.get("/health")
