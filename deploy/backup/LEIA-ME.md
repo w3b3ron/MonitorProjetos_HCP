@@ -7,7 +7,7 @@ O banco guarda projetos, atividades, usuários e o log de alterações. Sem back
 | Arquivo | Para quê |
 | --- | --- |
 | `backup_banco.ps1` / `backup_banco.sh` | Gera o backup (`pg_dump`), confere se o arquivo pode ser lido de volta e apaga os mais antigos que 14 dias. Windows / Linux |
-| `restaurar_teste.ps1` / `restaurar_teste.sh` | Restaura um backup num banco temporário, compara a contagem de registros com o banco real e apaga o temporário. Não mexe no banco de produção |
+| `restaurar_teste.ps1` / `restaurar_teste.sh` | Restaura em um banco temporário com nome exclusivo, compara as contagens com o banco de origem e remove somente o temporário criado pela execução. Se o nome já estiver ocupado, aborta sem apagar o banco existente |
 
 Como o servidor é Windows (IIS), use os arquivos `.ps1`. Os `.sh` servem para quem rodar em Linux.
 
@@ -37,6 +37,8 @@ Como o servidor é Windows (IIS), use os arquivos `.ps1`. Os `.sh` servem para q
 `powershell -ExecutionPolicy Bypass -File C:\MonitorProjetos\backup\restaurar_teste.ps1 -Arquivo D:\Backups\MonitorProjetos\hcp_monitor_AAAAMMDD_HHMMSS.dump`
 
 O resultado mostra a contagem de cada tabela no banco real e no restaurado. "Restauração conferida" indica que o backup está bom. Diferenças pequenas são normais quando houve uso entre o backup e o teste.
+
+O teste cria um banco temporário com nome exclusivo e não remove bancos existentes para liberar esse nome. Se houver erro durante a restauração, o script remove apenas o banco criado por aquela execução.
 
 **Desastre (banco perdido ou corrompido):**
 

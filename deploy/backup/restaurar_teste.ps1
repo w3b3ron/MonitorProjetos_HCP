@@ -9,13 +9,28 @@ param(
   [string]$PgBin = "C:\Program Files\PostgreSQL\16\bin"
 )
 $ErrorActionPreference = "Stop"
-$teste = "${Banco}_restauracao_teste"
+$prefixo = ($Banco -replace '[^A-Za-z0-9_]', '_')
+if ($prefixo.Length -gt 24) { $prefixo = $prefixo.Substring(0, 24) }
+$teste = "${prefixo}_restore_$([guid]::NewGuid().ToString('N').Substring(0, 12))"
 $tabelas = "users","projects","history","units","project_responsibles","project_views","audit_log","audit_log_viewers"
-function Contar($db, $t) { $r = & "$PgBin\psql.exe" -tA -d $db -c "SELECT count(*) FROM $t" 2>$null; if ($LASTEXITCODE -eq 0) { $r.Trim() } else { "ausente" } }
+if (-not (Test-Path -LiteralPath $Arquivo -PathType Leaf)) {
+  throw "Arquivo de backup não encontrado: $Arquivo"
+}
+function Contar($db, $t) {
+  $r = & "$PgBin\psql.exe" -v ON_ERROR_STOP=1 -tA -d $db -c "SELECT count(*) FROM $t"
+  if ($LASTEXITCODE -ne 0) { throw "Não foi possível contar os registros de $t em $db" }
+  $value = ($r | Out-String).Trim()
+  if ($value -notmatch '^\d+$') { throw "Contagem inválida para $t em $db`: $value" }
+  return $value
+}
 
-& "$PgBin\psql.exe" -d postgres -qc "DROP DATABASE IF EXISTS `"$teste`"" -c "CREATE DATABASE `"$teste`""
+$criado = $false
+& "$PgBin\psql.exe" -v ON_ERROR_STOP=1 -d postgres -qc "CREATE DATABASE `"$teste`""
+if ($LASTEXITCODE -ne 0) { throw "Não foi possível criar o banco temporário $teste; nenhum banco existente foi removido." }
+$criado = $true
 try {
-  & "$PgBin\pg_restore.exe" --no-owner --dbname=$teste $Arquivo
+  & "$PgBin\pg_restore.exe" --exit-on-error --no-owner --dbname=$teste $Arquivo
+  if ($LASTEXITCODE -ne 0) { throw "pg_restore terminou com código $LASTEXITCODE" }
   $diferente = $false
   "{0,-24} {1,12} {2,12}" -f "tabela","origem","restaurado"
   foreach ($t in $tabelas) {
@@ -25,5 +40,8 @@ try {
   }
   if ($diferente) { "Restauração concluída; confira as diferenças acima." } else { "Restauração conferida: todas as tabelas batem." }
 } finally {
-  & "$PgBin\psql.exe" -d postgres -qc "DROP DATABASE IF EXISTS `"$teste`"" | Out-Null
+  if ($criado) {
+    & "$PgBin\psql.exe" -v ON_ERROR_STOP=1 -d postgres -qc "DROP DATABASE `"$teste`""
+    if ($LASTEXITCODE -ne 0) { throw "Não foi possível remover o banco temporário $teste" }
+  }
 }
