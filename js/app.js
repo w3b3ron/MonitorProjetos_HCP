@@ -1946,109 +1946,159 @@ function downloadReport() {
 }
 
 function printReport() {
+  document.body.classList.add('printing-report');
+  window.addEventListener('afterprint', () => document.body.classList.remove('printing-report'), { once: true });
   window.print();
 }
 
 function renderReportContent(projects) {
   const container = document.getElementById('report-content');
-  
-  // Recalculate metrics for each project using client-side data
-  projects.forEach(p => { 
-    if (!p.pct && !p.dias_restantes) recalculateProject(p); 
-    // ensure responsavel fallback
-    if (!p.responsavel) p.responsavel = 'A definir';
+
+  projects.forEach(project => {
+    recalculateProject(project);
+    if (!project.responsavel) project.responsavel = 'A definir';
   });
-  
-  const summaryHtml = renderReportSummary(projects);
-  const projectsHtml = projects.map(p => renderProjectReportCard(p)).join('');
-  
+
+  const completed = projects.filter(project => project.status === 'Concluído');
+  const notStarted = projects.filter(project => project.status === 'Não iniciado');
+  const underway = projects.filter(project => !['Concluído', 'Não iniciado'].includes(project.status));
+  const generatedAt = new Date();
+  const projectRows = (items, type) => items.map(project => renderReportRow(project, type)).join('');
+  const summary = renderReportSummary(projects);
+  const attention = renderReportAttention(projects);
+
   container.innerHTML = `
-    <div class="print-section">
-      <div class="mb-8 text-center border-b-2 border-brand-600 pb-4">
-        <img src="hcp-gestao-logo.png" alt="HCP Gestão" class="h-12 w-auto mx-auto mb-2 opacity-80">
-        <h2 class="text-3xl font-bold text-slate-900">Relatório Consolidado de Projetos</h2>
-        <p class="text-slate-600 mt-1">HCP - Monitoramento de Projetos de TI e Infraestrutura Hospitalar</p>
-        <p class="text-sm text-slate-500 mt-2">Gerado em ${new Date().toLocaleString('pt-BR')}</p>
-      </div>
-      
-      <div class="report-summary mb-8">
-        ${summaryHtml}
-      </div>
-      
-      <div class="space-y-6">
-        ${projectsHtml}
-      </div>
-    </div>
+    <article class="report-page">
+      <header class="report-heading">
+        <img src="hcp-gestao-logo.png" alt="HCP Gestão" class="report-logo">
+        <div>
+          <h2>Monitoramento de Projetos</h2>
+          <p>HCP · Portfólio de TI e Infraestrutura Hospitalar | Posição em ${escapeHtml(generatedAt.toLocaleDateString('pt-BR'))}</p>
+        </div>
+      </header>
+      <div class="report-metrics">${summary}</div>
+
+      <section class="report-section">
+        <h3>1. Projetos em andamento e em espera</h3>
+        ${underway.length
+          ? `<table class="report-table"><thead><tr><th>Projeto</th><th>Status / avanço</th><th>Responsáveis</th><th>Prazo</th><th>Ponto de acompanhamento</th></tr></thead><tbody>${projectRows(underway, 'follow-up')}</tbody></table>`
+          : '<p class="report-empty-note">Nenhum projeto em andamento ou em espera.</p>'}
+      </section>
+
+      <section class="report-section">
+        <h3>2. Projetos não iniciados</h3>
+        ${notStarted.length
+          ? `<table class="report-table"><thead><tr><th>Projeto</th><th>Responsáveis</th><th>Prazo / planejamento</th><th>Observação</th></tr></thead><tbody>${projectRows(notStarted, 'planning')}</tbody></table>`
+          : '<p class="report-empty-note">Nenhum projeto não iniciado.</p>'}
+      </section>
+      <p class="report-page-footer">HCP | Monitoramento de Projetos de TI e Infraestrutura · ${escapeHtml(generatedAt.toLocaleDateString('pt-BR'))}</p>
+    </article>
+
+    <article class="report-page report-page-continuation">
+      <header class="report-heading report-heading-continuation">
+        <img src="hcp-gestao-logo.png" alt="HCP Gestão" class="report-logo">
+        <div>
+          <h2>Monitoramento de Projetos · Continuação</h2>
+          <p>Síntese gerencial, pontos de atenção e entregas concluídas</p>
+        </div>
+      </header>
+
+      <section class="report-section">
+        <h3>3. Pontos de atenção gerencial</h3>
+        <table class="report-table report-attention-table">
+          <thead><tr><th>Prioridade</th><th>Ponto de atenção</th></tr></thead>
+          <tbody>${attention}</tbody>
+        </table>
+      </section>
+
+      <section class="report-section">
+        <h3>4. Resumo dos projetos concluídos</h3>
+        ${completed.length
+          ? `<table class="report-table"><thead><tr><th>Projeto</th><th>Responsáveis</th><th>Conclusão / resultado registrado</th></tr></thead><tbody>${projectRows(completed, 'completed')}</tbody></table>`
+          : '<p class="report-empty-note">Nenhum projeto concluído.</p>'}
+      </section>
+      <p class="report-consistency-note">Os quantitativos do painel refletem os status registrados no sistema. Informações de resultado, responsáveis e próximos passos dependem dos registros disponíveis em cada projeto.</p>
+      <p class="report-page-footer">HCP | Monitoramento de Projetos de TI e Infraestrutura · ${escapeHtml(generatedAt.toLocaleDateString('pt-BR'))}</p>
+    </article>
   `;
 }
 
 function renderReportSummary(projects) {
   const total = projects.length;
-  const byStatus = projects.reduce((acc, p) => { acc[p.status] = (acc[p.status] || 0) + 1; return acc; }, {});
-  const byPriority = projects.reduce((acc, p) => { acc[p.prioridade] = (acc[p.prioridade] || 0) + 1; return acc; }, {});
-  const completed = projects.filter(p => p.status === 'Concluído').length;
-  const inProgress = projects.filter(p => p.status === 'Em andamento').length;
-  
+  const completed = projects.filter(project => project.status === 'Concluído').length;
+  const inProgress = projects.filter(project => project.status === 'Em andamento').length;
+  const pending = total - completed - inProgress;
+
   return `
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-      <div class="bg-slate-50 rounded-xl p-4 border border-slate-200">
-        <p class="text-xs text-slate-600 font-medium">TOTAL DE PROJETOS</p>
-        <p class="text-3xl font-bold text-slate-900 mt-1">${total}</p>
-      </div>
-      <div class="bg-emerald-50 rounded-xl p-4 border border-emerald-200">
-        <p class="text-xs text-emerald-700 font-medium">CONCLUÍDOS</p>
-        <p class="text-3xl font-bold text-emerald-900 mt-1">${completed}</p>
-      </div>
-      <div class="bg-brand-50 rounded-xl p-4 border border-brand-200">
-        <p class="text-xs text-brand-700 font-medium">EM ANDAMENTO</p>
-        <p class="text-3xl font-bold text-brand-900 mt-1">${inProgress}</p>
-      </div>
-      <div class="bg-amber-50 rounded-xl p-4 border border-amber-200">
-        <p class="text-xs text-amber-700 font-medium">PENDENTES</p>
-        <p class="text-3xl font-bold text-amber-900 mt-1">${total - completed - inProgress}</p>
-      </div>
-    </div>
+    <div class="report-metric"><strong>${total}</strong><span>Total</span></div>
+    <div class="report-metric"><strong>${completed}</strong><span>Concluídos</span></div>
+    <div class="report-metric"><strong>${inProgress}</strong><span>Em andamento</span></div>
+    <div class="report-metric"><strong>${pending}</strong><span>Pendentes</span></div>
   `;
 }
 
-function renderProjectReportCard(project) {
-  const projectHist = DATA.history.filter(h => h.projeto_id === project.id);
-  const latestHist = projectHist.length > 0 
-    ? projectHist.sort((a,b) => new Date(b.data_evento) - new Date(a.data_evento))[0]
-    : null;
-  const startDate = formatDate(project.inicio);
-  const endDate = formatDate(project.fim);
-  const daysLeft = project.dias_restantes;
-  const resp = escapeHtml(project.responsavel || 'A definir');
-  const prog = formatPct(project.pct || 0);
-  const prioridadeIcon = project.prioridade === 'Alta' ? '🔴' : project.prioridade === 'Média' ? '🟡' : '🟢';
-  const statusBadge = project.status === 'Concluído' ? 'bg-[#e2f0d9] text-[#385723]' : project.status === 'Em andamento' ? 'bg-[#fff2cc] text-[#7f6000]' : 'bg-slate-100 text-slate-700';
+function latestProjectHistory(projectId) {
+  return DATA.history
+    .filter(history => history.projeto_id === projectId)
+    .sort((a, b) => new Date(b.data_evento) - new Date(a.data_evento) || (b.id || 0) - (a.id || 0))[0] || null;
+}
 
-  return `
-    <div class="bg-[#f8fafc] rounded-xl border border-slate-200 p-6 mb-6 break-inside-avoid">
-      <div class="flex items-start justify-between mb-4">
-        <div>
-          <h3 class="text-xl font-bold text-[#1e3a5f]">${escapeHtml(project.nome)} <span class="text-slate-500 text-base font-normal">${escapeHtml(project.id)}</span></h3>
-          <p class="text-sm text-slate-600 mt-1">${escapeHtml(project.escopo || '')}</p>
-        </div>
-        <span class="px-3 py-1 rounded-full text-xs font-medium ${statusBadge}">${prioridadeIcon} ${escapeHtml(project.prioridade || '')} • ${escapeHtml(project.status)}</span>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-        <div class="space-y-2">
-          <p><strong>Tipo:</strong> ${escapeHtml(project.tipo || '')}</p>
-          <p><strong>Responsável:</strong> ${resp}</p>
-          <p><strong>Período:</strong> ${startDate} a ${endDate}</p>
-          <p><strong>Dias restantes:</strong> ${daysLeft !== null ? daysLeft + ' dias' : 'Em planejamento'}</p>
-        </div>
-        <div class="space-y-2">
-          <p><strong>Progresso:</strong> ${prog}</p>
-          <p><strong>Marcos recentes:</strong> ${projectHist.slice(0,3).map(h=> `${formatDate(h.data_evento)} ${escapeHtml(h.descricao.substring(0,60))}`).join(' • ') || 'Sem registros'}</p>
-          <p class="mt-2"><strong>Impedimento:</strong> <span class="text-[#c65911]">${latestHist && latestHist.relacao ? escapeHtml(latestHist.relacao) : 'Nenhum'}</span></p>
-          <p><strong>Próximos passos:</strong> ${latestHist && latestHist.proxima_acao ? escapeHtml(latestHist.proxima_acao) : 'Não informado'}</p>
-        </div>
-      </div>
-    </div>
-  `;
+function renderReportRow(project, type) {
+  const history = latestProjectHistory(project.id);
+  const name = `${escapeHtml(project.nome)} <span class="report-project-id">${escapeHtml(project.id)}</span>`;
+  const responsible = escapeHtml(project.responsavel || 'A definir');
+  const deadline = project.fim ? formatDate(project.fim) : 'Sem período definido';
+  let cells;
+
+  if (type === 'follow-up') {
+    const progress = `${escapeHtml(project.status)} · ${formatPct(project.pct)}`;
+    const followUp = [history?.relacao ? `Impedimento: ${history.relacao}` : '', history?.proxima_acao || 'Próximo passo não informado.']
+      .filter(Boolean).map(escapeHtml).join(' ');
+    cells = `<td>${name}</td><td>${progress}</td><td>${responsible}</td><td>${escapeHtml(deadline)}</td><td>${followUp}</td>`;
+  } else if (type === 'planning') {
+    const planning = project.inicio && project.fim
+      ? `${formatDate(project.inicio)} a ${formatDate(project.fim)}`
+      : 'Em planejamento';
+    const observation = history?.proxima_acao || project.escopo || 'Observação não informada.';
+    cells = `<td>${name}</td><td>${responsible}</td><td>${escapeHtml(planning)}</td><td>${escapeHtml(observation)}</td>`;
+  } else {
+    const result = history?.descricao || project.beneficios || 'Resultado não informado.';
+    cells = `<td>${name}</td><td>${responsible}</td><td>${escapeHtml(`${formatPct(project.pct)} · ${result}`)}</td>`;
+  }
+
+  return `<tr>${cells}</tr>`;
+}
+
+function renderReportAttention(projects) {
+  const activeProjects = projects.filter(project => project.status !== 'Concluído');
+  const overdueProjects = activeProjects
+    .filter(project => project.fim && project.fim < todayISO())
+    .sort((a, b) => a.fim.localeCompare(b.fim));
+  const nearestDeadlines = activeProjects
+    .filter(project => project.fim && project.fim >= todayISO())
+    .sort((a, b) => a.fim.localeCompare(b.fim))
+    .slice(0, 3)
+    .map(project => `${project.nome} (${formatDate(project.fim)})`);
+  const dependentProjects = activeProjects.filter(project => {
+    const history = latestProjectHistory(project.id);
+    return ['Em espera', 'Em validação', 'Aguardando terceiro', 'Bloqueado'].includes(project.status) || Boolean(history?.relacao);
+  });
+  const unscheduledProjects = activeProjects.filter(project => !project.inicio || !project.fim);
+  const missingNextAction = activeProjects.filter(project => !latestProjectHistory(project.id)?.proxima_acao);
+  const attentionRows = [
+    ['Prazos próximos', [
+      overdueProjects.length ? `Prazos vencidos: ${overdueProjects.map(project => `${project.nome} (${formatDate(project.fim)})`).join('; ')}.` : '',
+      nearestDeadlines.length ? `Próximos prazos registrados: ${nearestDeadlines.join('; ')}.` : 'Nenhum prazo futuro informado para os projetos em aberto.'
+    ].filter(Boolean).join(' ')],
+    ['Validação / dependências', dependentProjects.length ? dependentProjects.map(project => {
+      const history = latestProjectHistory(project.id);
+      return `${project.nome}: ${history?.relacao || project.status}`;
+    }).join('; ') : 'Nenhuma dependência ou validação pendente registrada.'],
+    ['Projetos sem cronograma', unscheduledProjects.length ? unscheduledProjects.map(project => project.nome).join('; ') : 'Todos os projetos em aberto possuem início e fim cadastrados.'],
+    ['Qualidade dos registros', missingNextAction.length ? `Próxima ação não informada em: ${missingNextAction.map(project => project.nome).join('; ')}.` : 'Todos os projetos em aberto possuem próxima ação registrada.']
+  ];
+
+  return attentionRows.map(([priority, text]) => `<tr><th scope="row">${escapeHtml(priority)}</th><td>${escapeHtml(text)}</td></tr>`).join('');
 }
 
 document.addEventListener('keydown', e => {

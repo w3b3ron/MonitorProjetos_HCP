@@ -97,7 +97,7 @@ code { background:var(--soft); padding:0 3pt; border-radius:2pt; font-size:9.5pt
 <tr><td>Estilos e fonte</td><td>O site não depende mais da internet para carregar estilos e fonte: tudo vem da pasta <code>css\</code>.</td></tr>
 <tr><td>Cabeçalhos de segurança</td><td>Modelo de configuração para o IIS em <code>deploy\web.config.cabecalhos.xml</code> (e já incluídos no Nginx do Docker).</td></tr>
 <tr><td>Bloqueio de login</td><td>Variáveis opcionais: <code>LOGIN_MAX_FAILURES_PER_EMAIL</code>, <code>LOGIN_MAX_FAILURES_PER_IP</code>, <code>LOGIN_LOCK_MINUTES</code>, <code>SIGNUP_MAX_PER_IP_PER_HOUR</code>. Se houver um proxy reverso na frente da API, defina <code>TRUST_PROXY_HEADERS=true</code> para contar o endereço real de cada usuário.</td></tr>
-<tr><td>Backup</td><td>Scripts em <code>deploy\backup\</code> para backup diário com <code>pg_dump</code> e restauração de teste, com guia de agendamento no <code>LEIA-ME.md</code>.</td></tr>
+<tr><td>Backup</td><td>Scripts em <code>deploy\backup\</code> para backup diário com <code>pg_dump</code> e restauração de teste, com guia de agendamento em <code>docs\Backup_e_Restauracao.md</code>.</td></tr>
 <tr><td>Dependências</td><td>Pacotes de teste ficam em <code>requirements-dev.txt</code>; a produção usa só <code>api\requirements.txt</code>.</td></tr>
 <tr><td>Testes</td><td>Os testes automáticos rodam a cada envio ao GitHub.</td></tr>
 </table>

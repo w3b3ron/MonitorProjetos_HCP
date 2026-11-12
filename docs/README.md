@@ -189,7 +189,7 @@ Antes de disponibilizar a aplicação para os gestores, confirme:
 
 ## Atividades do projeto
 
-Cada projeto possui uma linha do tempo de atividades com data, autor, descrição, próxima ação, status e tarefas associadas. O usuário pode registrar uma atividade, acompanhar suas tarefas e editar ou excluir registros existentes conforme as permissões do projeto. A interface preenche o autor com o nome do usuário conectado e permite alterá-lo; ao criar um projeto, o usuário conectado é pré-selecionado como responsável.
+Cada projeto possui uma linha do tempo de atividades com data, autor, descrição, próxima ação, status e tarefas associadas. O usuário pode registrar uma atividade, acompanhar suas tarefas e editar ou excluir registros existentes conforme as permissões do projeto. O servidor define o autor pelo usuário autenticado; ao criar um projeto, o usuário conectado é pré-selecionado como responsável.
 
 ### Datas de início e fim nas atividades
 
@@ -203,11 +203,27 @@ Cada atividade pode ter **início** e **fim** (os dois campos juntos, ou nenhum)
 
 A coluna é criada automaticamente na primeira inicialização da API (`history.inicio` e `history.fim`), sem apagar dados. Atividades antigas, sem datas, continuam funcionando e não afetam o prazo.
 
+### Proteção contra edição concorrente
+
+Cada atividade tem uma versão (`updated_at`) que o frontend envia ao salvar uma edição. Se outra pessoa já salvou uma versão mais recente, a API responde HTTP 409 e a interface recarrega a atividade em vez de sobrescrever a edição. Registros existentes recebem versão durante a inicialização da API.
+
+## Login, sessões e usuários
+
+- Cinco falhas de login para o mesmo e-mail ou 30 para o mesmo IP em 15 minutos bloqueiam novas tentativas; o cadastro aceita até 10 solicitações por IP por hora.
+- Trocar ou redefinir uma senha e desativar uma conta invalida os tokens de sessão existentes. A troca de senha autenticada exige a senha atual; a sessão usada para trocar recebe um token novo.
+- A chave JWT não tem valor padrão: a API exige `JWT_SECRET_KEY` com pelo menos 64 caracteres hexadecimais.
+- Usuários comuns veem apenas nome e ID dos demais usuários ao selecionar responsáveis. Apenas administradores veem e-mail, papel e estado de todas as contas.
+
+## Relatórios
+
+O relatório de impressão/PDF é uma síntese executiva com indicadores, projetos em andamento, não iniciados, pontos de atenção e entregas concluídas. A exportação XLSX continua disponível em formato consolidado detalhado.
+
 ## Estilos locais e cabeçalhos de segurança
 
 - O site não carrega nada da internet: o CSS do Tailwind (`css/tailwind.css`) e a fonte Inter (`css/fonts/`) ficam no próprio servidor.
 - Ao usar uma classe Tailwind nova no `index.html` ou nos arquivos de `js/`, gere o CSS de novo com `npm install` e `npm run build:css` (só na máquina de desenvolvimento; o servidor não precisa de Node) e publique o `css/tailwind.css` atualizado.
 - Cabeçalhos de segurança (CSP, X-Frame-Options, nosniff): para o IIS, copie o bloco de `deploy/web.config.cabecalhos.xml` para o `web.config` do site; para Nginx, já estão em `docker/nginx.conf`. A API também envia `X-Content-Type-Options`, `X-Frame-Options` e `Cache-Control: no-store`.
+- A versão e data de publicação do frontend vêm de `js/app.js` e `api/version.py`. Mantenha os valores iguais; `tests/test_version.py` verifica a consistência.
 
 ## Log de alterações
 
