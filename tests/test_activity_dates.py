@@ -121,15 +121,51 @@ def test_confirmed_extension_updates_project_end_and_saves_activity(client):
 def test_update_follows_same_rule(client):
     created = client.post("/api/history", json=activity(inicio="2026-11-05", fim="2026-11-20")).json()
     url = f"/api/history/{created['id']}"
+    version = created["updated_at"]
 
-    refused = client.put(url, json=activity(inicio="2026-11-05", fim="2026-12-15"))
+    refused = client.put(url, json=activity(
+        inicio="2026-11-05", fim="2026-12-15", expected_updated_at=version,
+    ))
     assert refused.status_code == 422
     assert project_end(client) == date(2026, 11, 30)
 
-    accepted = client.put(url, json=activity(inicio="2026-11-05", fim="2026-12-15", atualizar_fim_projeto=True))
+    accepted = client.put(url, json=activity(
+        inicio="2026-11-05", fim="2026-12-15", atualizar_fim_projeto=True,
+        expected_updated_at=version,
+    ))
     assert accepted.status_code == 200
     assert accepted.json()["fim"] == "2026-12-15"
     assert project_end(client) == date(2026, 12, 15)
+
+
+def test_stale_activity_edit_is_rejected_without_overwriting(client):
+    created = client.post("/api/history", json=activity()).json()
+    url = f"/api/history/{created['id']}"
+    original_version = created["updated_at"]
+
+    first_edit = client.put(url, json=activity(
+        descricao="Primeira edição", expected_updated_at=original_version,
+    ))
+    assert first_edit.status_code == 200
+    assert first_edit.json()["descricao"] == "Primeira edição"
+
+    stale_edit = client.put(url, json=activity(
+        descricao="Edição desatualizada", expected_updated_at=original_version,
+    ))
+    assert stale_edit.status_code == 409
+    assert "alterada por outra pessoa" in stale_edit.json()["detail"]
+    stored = client.get("/api/history", params={"project_id": "P1"}).json()[0]
+    assert stored["descricao"] == "Primeira edição"
+
+
+def test_activity_edit_requires_a_version(client):
+    created = client.post("/api/history", json=activity()).json()
+    response = client.put(
+        f"/api/history/{created['id']}",
+        json=activity(descricao="Sem versão"),
+    )
+    assert response.status_code == 428
+    assert "Reabra a atividade" in response.json()["detail"]
 
 
 def test_project_without_end_date_is_not_blocked(client):

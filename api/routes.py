@@ -450,7 +450,7 @@ def create_project(payload: ProjectPayload, db: Session = Depends(get_db), user:
 
 
 def ensure_not_stale(current: datetime | None, expected: datetime | None, message: str) -> None:
-    """Recusa a gravação (409) se o registro mudou depois que a pessoa o abriu. Sem versão dos dois lados, não compara."""
+    """Recusa gravação (409) quando a versão enviada diverge da atual."""
     if not expected or not current:
         return
     if current.tzinfo is None and expected.tzinfo:
@@ -459,6 +459,14 @@ def ensure_not_stale(current: datetime | None, expected: datetime | None, messag
         expected = expected.replace(tzinfo=timezone.utc)
     if current != expected:
         raise HTTPException(status_code=409, detail=message)
+
+
+def ensure_activity_version(current: datetime | None, expected: datetime | None, message: str) -> None:
+    if expected is None:
+        raise HTTPException(status_code=428, detail="Reabra a atividade para carregar sua versão antes de salvar.")
+    if current is None:
+        raise HTTPException(status_code=409, detail=message)
+    ensure_not_stale(current, expected, message)
 
 
 @router.put("/projects/{project_id}")
@@ -556,13 +564,16 @@ def create_history(payload: HistoryPayload, db: Session = Depends(get_db), user:
 
 @router.put("/history/{history_id}")
 def update_history(history_id: int, payload: HistoryPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    item = db.get(History, history_id)
+    item = db.scalar(select(History).where(History.id == history_id).with_for_update())
     if item is None:
         raise HTTPException(status_code=404, detail="Atividade não encontrada")
     require_project_editor(db, user, item.projeto_id)
     if item.projeto_id != payload.projeto_id:
         raise HTTPException(status_code=422, detail="O histórico não pode ser movido para outro projeto")
-    ensure_not_stale(item.updated_at, payload.expected_updated_at, "Esta atividade foi alterada por outra pessoa desde que você a abriu. Feche, reabra a atividade e tente novamente.")
+    ensure_activity_version(
+        item.updated_at, payload.expected_updated_at,
+        "Esta atividade foi alterada por outra pessoa desde que você a abriu. Feche, reabra a atividade e tente novamente.",
+    )
     project = db.get(Project, item.projeto_id)
     old_end = project.fim
     extended = apply_activity_deadline(project, payload)

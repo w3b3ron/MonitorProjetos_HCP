@@ -79,9 +79,12 @@ def test_user_without_name_falls_back_to_email(env):
 
 
 def test_editing_keeps_the_original_author(env):
-    hid = env.post("/api/history", json=activity()).json()["id"]
+    created = env.post("/api/history", json=activity()).json()
     env.as_user("adm")
-    edited = env.put(f"/api/history/{hid}", json=activity(descricao="Revisado", autor="Admin"))
+    edited = env.put(
+        f"/api/history/{created['id']}",
+        json=activity(descricao="Revisado", autor="Admin", expected_updated_at=created["updated_at"]),
+    )
     assert edited.status_code == 200
     assert edited.json()["autor"] == "Ana Souza" and edited.json()["descricao"] == "Revisado"
     items = env.get("/api/audit-log", params={"action": "activity_updated"}).json()["items"]
@@ -110,15 +113,14 @@ def test_stale_version_is_refused_with_clear_message(env):
     assert retry.status_code == 200
 
 
-def test_legacy_activity_without_version_can_be_edited(env):
-    from api.models import History
+def test_legacy_activity_version_is_required_after_migration(env):
     created = env.post("/api/history", json=activity()).json()
-    with env.session_factory() as db:
-        db.query(History).filter_by(id=created["id"]).update({"updated_at": None})
-        db.commit()
-    assert env.put(f"/api/history/{created['id']}", json=activity(descricao="Antiga", expected_updated_at=created["updated_at"])).status_code == 200
+    assert created["updated_at"]
+    response = env.put(f"/api/history/{created['id']}", json=activity(descricao="Antiga"))
+    assert response.status_code == 428
 
 
-def test_request_without_version_still_works(env):
+def test_activity_update_without_version_is_rejected(env):
     created = env.post("/api/history", json=activity()).json()
-    assert env.put(f"/api/history/{created['id']}", json=activity(descricao="Sem versão")).status_code == 200
+    response = env.put(f"/api/history/{created['id']}", json=activity(descricao="Sem versão"))
+    assert response.status_code == 428

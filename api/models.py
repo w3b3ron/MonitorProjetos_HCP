@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -64,9 +64,9 @@ class History(Base):
     status_apos: Mapped[str] = mapped_column(String(80), default="Não iniciado")
     relacao: Mapped[str] = mapped_column(String(100), default="")
     tarefas: Mapped[list[dict]] = mapped_column(JSONB, default=list)
-    # Versão do registro, para avisar quando duas pessoas editam a mesma atividade (registros antigos ficam sem valor).
-    updated_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    # Versão do registro, para impedir que uma edição sobrescreva outra.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
         default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc),
     )
 

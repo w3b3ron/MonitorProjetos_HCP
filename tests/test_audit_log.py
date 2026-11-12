@@ -108,8 +108,12 @@ def test_activities_and_deadline_extension_are_recorded(env):
     assert created.status_code == 201
     got = actions(env)
     assert "activity_created" in got and "project_deadline_extended" in got
-    hid = created.json()["id"]
-    env.put(f"/api/history/{hid}", json=activity(descricao="Entrega revisada", inicio="2026-11-10", fim="2026-12-15"))
+    created_activity = created.json()
+    hid = created_activity["id"]
+    env.put(f"/api/history/{hid}", json=activity(
+        descricao="Entrega revisada", inicio="2026-11-10", fim="2026-12-15",
+        expected_updated_at=created_activity["updated_at"],
+    ))
     env.delete(f"/api/history/{hid}")
     got = actions(env)
     assert "activity_updated" in got and "activity_deleted" in got
