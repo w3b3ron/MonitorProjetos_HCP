@@ -184,9 +184,9 @@ sudo systemctl --no-pager --full status monitorprojetos-api
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Confira o endpoint local `/health`, o acesso HTTPS pelo navegador, login, projetos e atividades. O código atual cria tabelas ausentes e inclui uma alteração pontual para `projects.created_by`; não há sistema de migrações versionadas. Mudanças futuras de schema devem ser avaliadas e ensaiadas com backup/restauração antes da produção.
+Confira o endpoint local `/health`, o acesso HTTPS pelo navegador, login, projetos e atividades. A inicialização cria tabelas ausentes e aplica ajustes incrementais do schema; não há sistema de migrações versionadas. Mudanças futuras de schema devem ser avaliadas e ensaiadas com backup/restauração antes da produção.
 
-Para importar dados históricos, faça primeiro backup e ensaie em uma instância separada. Os nomes, cabeçalhos e limites de reexecução estão em `api_implementation_guide.md`; a importação não é necessária para uma instalação limpa e não transfere senhas/sessões antigas.
+Para importar dados históricos, faça primeiro backup e ensaie em uma instância separada. Consulte [Importação de dados CSV](Importacao_CSV.md) para nomes, cabeçalhos e limites de reexecução; a importação não é necessária para uma instalação limpa e não transfere senhas/sessões antigas.
 
 O processo de importação também precisa das variáveis da API. Para não colocar credenciais no histórico do shell, crie `/etc/systemd/system/monitorprojetos-import.service`:
 

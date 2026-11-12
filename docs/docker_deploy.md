@@ -25,14 +25,7 @@ O primeiro start cria as tabelas ausentes e as unidades padrão. A API recusa in
 
 ## Migração de dados
 
-Exporte do banco anterior CSVs chamados `projects.csv`, `history.csv`, `profiles.csv`, `units.csv` e `project_responsibles.csv`. Crie uma pasta local `migration_data/`, coloque nela os arquivos e execute:
-
-```sh
-docker compose cp ./migration_data api:/tmp/
-docker compose exec api python -m api.import_data /tmp/migration_data
-```
-
-O importador associa perfis/projetos por ID (perfis também por e-mail), ignora unidades e vínculos já existentes e mapeia IDs de usuários por e-mail quando necessário. Ele não é totalmente idempotente: registros de histórico sem `id` numérico podem ser duplicados ao reexecutar a importação. Faça backup e ensaie em uma instância separada antes da virada; valide os cabeçalhos CSV descritos em `api_implementation_guide.md`. Senhas, sessões e tokens do sistema anterior não são transferidos. Configure SMTP, envie redefinições de senha e valide contagens, acessos e vínculos antes de liberar o endereço.
+A importação é opcional e deve ser ensaiada em banco separado após backup. Consulte [Importação de dados CSV](Importacao_CSV.md) para nomes de arquivos, cabeçalhos, execução e limites de reexecução.
 
 ## Rede e HTTPS
 
@@ -48,6 +41,4 @@ Configure `APP_PUBLIC_URL` com o endereço HTTPS público e `SMTP_HOST`, `SMTP_P
 - `Base.metadata.create_all()` cria tabelas ausentes, mas não altera tabelas existentes. Mudanças futuras no schema exigem migrações versionadas antes do deploy.
 - `.env`, exports CSV e backups contêm informações sensíveis; não os envie ao Git.
 
-Consulte `README.md` para o fluxo de execução e importação.
-
-Este documento cobre exclusivamente a implantação via Docker Compose. Para servidor Linux sem Docker, consulte [deploy_sem_docker.md](deploy_sem_docker.md).
+Este documento cobre exclusivamente a implantação via Docker Compose. Para servidor Linux sem Docker, consulte [deploy_sem_docker.md](deploy_sem_docker.md). Para o mapa das demais documentações, comece pelo [README](README.md).
