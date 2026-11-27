@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, update, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -24,7 +24,7 @@ from .audit import (
     actor_name_of, describe_tasks,
 )
 from .database import get_db
-from .models import AuditLog, AuditLogViewer, History, Project, ProjectResponsible, ProjectView, Unit, User
+from .models import AuditLog, AuditLogViewer, History, Project, ProjectComment, ProjectResponsible, ProjectView, Unit, User
 from .throttle import client_ip, clear_login_failures, ensure_login_allowed, record_login_failure, register_signup_attempt
 from .version import APP_RELEASED, APP_VERSION
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
@@ -469,6 +469,101 @@ def ensure_activity_version(current: datetime | None, expected: datetime | None,
     ensure_not_stale(current, expected, message)
 
 
+# --- Comentários ------------------------------------------------------------------------------------
+
+class CommentPayload(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Escreva o comentário")
+        return value
+
+
+def comment_dict(comment: ProjectComment) -> dict:
+    return {
+        "id": comment.id,
+        "project_id": comment.project_id,
+        "author_id": comment.author_id,
+        "author_name": comment.author_name or "Usuário removido",
+        "body": comment.body,
+        "created_at": comment.created_at,
+        "edited_at": comment.edited_at,
+    }
+
+
+def require_comment_access(db: Session, user: User, project_id: str) -> Project:
+    """Comentários são internos: só administrador, criador ou responsável do projeto leem e escrevem."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    if user.role != "admin" and project.created_by != user.id and db.get(ProjectResponsible, (project_id, user.id)) is None:
+        raise HTTPException(status_code=403, detail="Somente o criador, responsáveis ou administradores acessam os comentários do projeto")
+    return project
+
+
+@router.get("/projects/{project_id}/comments")
+def list_comments(project_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    require_comment_access(db, user, project_id)
+    rows = db.scalars(select(ProjectComment).where(ProjectComment.project_id == project_id).order_by(ProjectComment.created_at, ProjectComment.id)).all()
+    return [comment_dict(row) for row in rows]
+
+
+@router.post("/projects/{project_id}/comments", status_code=status.HTTP_201_CREATED)
+def create_comment(project_id: str, payload: CommentPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project = require_comment_access(db, user, project_id)
+    comment = ProjectComment(project_id=project_id, author_id=user.id, author_name=actor_name_of(user), body=payload.body)
+    db.add(comment)
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="comment_created", actor=user,
+        entity="comment", entity_label="Comentário", changes=[{"campo": "Comentário", "antes": "", "depois": payload.body}],
+    )
+    db.commit()
+    db.refresh(comment)
+    return comment_dict(comment)
+
+
+@router.put("/comments/{comment_id}")
+def update_comment(comment_id: int, payload: CommentPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    comment = db.get(ProjectComment, comment_id)
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Comentário não encontrado")
+    project = require_comment_access(db, user, comment.project_id)
+    if comment.author_id != user.id:
+        raise HTTPException(status_code=403, detail="Só o autor pode editar o próprio comentário")
+    if payload.body != comment.body:
+        before = comment.body
+        comment.body = payload.body
+        comment.edited_at = datetime.now(timezone.utc)
+        record_audit(
+            db, project_id=project.id, project_name=project.nome, action="comment_updated", actor=user,
+            entity="comment", entity_label="Comentário", changes=[{"campo": "Comentário", "antes": before, "depois": payload.body}],
+        )
+        db.commit()
+        db.refresh(comment)
+    return comment_dict(comment)
+
+
+@router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_comment(comment_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    comment = db.get(ProjectComment, comment_id)
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Comentário não encontrado")
+    project = require_comment_access(db, user, comment.project_id)
+    if comment.author_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Só o autor ou um administrador pode remover o comentário")
+    record_audit(
+        db, project_id=project.id, project_name=project.nome, action="comment_deleted", actor=user,
+        entity="comment", entity_label=f"Comentário de {comment.author_name or 'usuário removido'}",
+        changes=[{"campo": "Comentário", "antes": comment.body, "depois": ""}],
+    )
+    db.delete(comment)
+    db.commit()
+
+
 @router.put("/projects/{project_id}")
 def update_project(project_id: str, payload: ProjectPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = require_project_editor(db, user, project_id)
@@ -489,6 +584,7 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
             db.execute(update(ProjectResponsible).where(
                 ProjectResponsible.project_id == project_id
             ).values(project_id=payload.id))
+            db.execute(update(ProjectComment).where(ProjectComment.project_id == project_id).values(project_id=payload.id))
             # O histórico do log acompanha o projeto: só o identificador aponta para o novo ID.
             db.execute(update(AuditLog).where(AuditLog.project_id == project_id).values(project_id=payload.id))
             changes = diff_fields(before, snapshot(replacement, PROJECT_FIELDS), PROJECT_FIELDS)

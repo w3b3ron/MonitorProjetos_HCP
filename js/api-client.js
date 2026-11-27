@@ -168,6 +168,14 @@ const apiClient = {
     const data = await apiRequest(path, { method: 'POST', body });
     return { data };
   },
+  async put(path, body) {
+    const data = await apiRequest(path, { method: 'PUT', body });
+    return { data };
+  },
+  async delete(path) {
+    await apiRequest(path, { method: 'DELETE' });
+    return { data: null };
+  },
   from(table) { return new ApiTableQuery(table); },
   async rpc(name, args) {
     try {

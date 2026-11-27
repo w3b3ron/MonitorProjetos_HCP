@@ -1,6 +1,6 @@
 # MonitorProjetos HCP
 
-Aplicação web interna para acompanhar projetos, prazos, responsáveis, atividades e tarefas. A versão do código neste repositório é **1.1.0**.
+Aplicação web interna para acompanhar projetos, prazos, responsáveis, atividades e tarefas. A versão do código neste repositório é **1.2.0**.
 
 ## Início rápido
 
@@ -13,6 +13,11 @@ docker compose ps
 ```
 
 O site fica em `http://localhost:8080` por padrão. Para instruções completas de instalação, rede, HTTPS, atualização e migração, use [Implantação com Docker](docker_deploy.md). Nunca execute `docker compose down -v` em um banco que contenha dados que devam ser preservados.
+
+## Novidades da versão 1.2.0
+
+- **Comentários:** aba **Comentários** dentro do projeto, visível para administradores, criador e responsáveis. Cada um edita o próprio comentário (marcado como "editado") e exclui o seu; o administrador também exclui os de outros. Tudo fica registrado no log de alterações, e comentários novos entram no aviso de novidades dos responsáveis. A tabela `project_comments` é criada sozinha ao reiniciar a API.
+- **Kanban:** tela **Kanban** (e link "Ver em quadro" na lista de projetos) com uma coluna por status. O status do projeto continua vindo da atividade mais recente, então mover um cartão (arrastando, ou pelo seletor "Mover para…", que também funciona no celular) abre o formulário de nova atividade já com o status de destino e um texto sugerido. Nada muda até a atividade ser salva. Só administrador, criador e responsáveis movem cartões.
 
 ## Documentação
 

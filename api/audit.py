@@ -23,6 +23,9 @@ ACTION_LABELS = {
     "responsible_added": "Responsável adicionado",
     "responsible_removed": "Responsável removido",
     "status_changed": "Status atualizado automaticamente",
+    "comment_created": "Comentário adicionado",
+    "comment_updated": "Comentário editado",
+    "comment_deleted": "Comentário removido",
 }
 
 PROJECT_FIELDS = (

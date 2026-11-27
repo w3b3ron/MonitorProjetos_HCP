@@ -48,6 +48,7 @@ class Project(Base):
 
     history: Mapped[list["History"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     responsibles: Mapped[list["ProjectResponsible"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    comments: Mapped[list["ProjectComment"]] = relationship(cascade="all, delete-orphan")
 
 
 class History(Base):
@@ -87,6 +88,19 @@ class ProjectResponsible(Base):
 
     project: Mapped[Project] = relationship(back_populates="responsibles")
     user: Mapped[User] = relationship(back_populates="project_assignments")
+
+
+class ProjectComment(Base):
+    """Comentário ou observação sobre um projeto. Some junto com o projeto; o log de alterações guarda um trecho."""
+    __tablename__ = "project_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    author_name: Mapped[str] = mapped_column(String(320), default="")
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AuditLog(Base):

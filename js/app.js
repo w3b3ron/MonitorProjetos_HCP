@@ -4,6 +4,7 @@ let DATA = { projects: [], history: [] };
 let USERS = [];
 let PROJECT_RESPONSIBLES = [];
 let PROJECT_VIEWED_IDS = [];
+let updateOpenedFromKanban = false;
 let AUDIT_LATEST = [];
 let AUDIT_UNSEEN = {};
 let UNITS = DEFAULT_UNITS.slice();
@@ -72,6 +73,7 @@ function init() {
   renderUnitOptions();
   renderUnitList();
   filterProjects();
+  renderKanban();
 }
 
 function recalculateProject(p) {
@@ -1150,13 +1152,18 @@ function openModal(id) {
 
   const canSeeLog = CURRENT_IS_ADMIN || isCurrentUserResponsible(id);
   const unseenCount = AUDIT_UNSEEN[id] || 0;
-  const tabsHtml = canSeeLog
+  const tabButton = (name, label, active, extra = '') =>
+    '<button id="modal-tab-btn-' + name + '" onclick="showModalTab(\'' + name + '\')" role="tab" class="px-3 py-2 text-sm font-medium border-b-2 ' +
+    (active ? 'border-brand-600 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700') + '">' + label + extra + '</button>';
+  // Comentários: administrador, criador e responsáveis. Alterações (log): administrador e responsáveis.
+  const tabsHtml = canEdit
     ? '<div class="flex gap-1 border-b border-slate-200 -mt-1" role="tablist">' +
-      '<button id="modal-tab-btn-details" onclick="showModalTab(\'details\')" role="tab" class="px-3 py-2 text-sm font-medium border-b-2 border-brand-600 text-brand-600">Detalhes</button>' +
-      '<button id="modal-tab-btn-changes" onclick="showModalTab(\'changes\')" role="tab" class="px-3 py-2 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-700">Alterações' + (unseenCount ? ' <span class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">' + unseenCount + '</span>' : '') + '</button></div>'
+      tabButton('details', 'Detalhes', true) + tabButton('comments', 'Comentários', false) +
+      (canSeeLog ? tabButton('changes', 'Alterações', false, unseenCount ? ' <span class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">' + unseenCount + '</span>' : '') : '') + '</div>'
     : '';
   document.getElementById('modal-body').innerHTML = tabsHtml +
     '<div id="modal-tab-details" class="space-y-5">' + detailsHtml + '</div>' +
+    '<div id="modal-tab-comments" class="hidden"></div>' +
     '<div id="modal-tab-changes" class="hidden"></div>';
 
   if (!canEdit) {
@@ -1287,10 +1294,12 @@ function removeUpdateTask(index) {
 
 function closeUpdateForm() {
   document.getElementById('form-update').classList.add('hidden');
+  updateOpenedFromKanban = false;
 }
 
 async function saveUpdate(e) {
   e.preventDefault();
+  const fromKanban = updateOpenedFromKanban;
   const pid = document.getElementById('upd-projeto-id').value;
   const hid = document.getElementById('upd-history-id').value;
 
@@ -1360,7 +1369,7 @@ async function saveUpdate(e) {
 
     await loadData();
     closeUpdateForm();
-    openModal(pid);
+    if (!fromKanban) openModal(pid);
     renderDashboard();
     filterProjects();
     if (!document.getElementById('view-cronograma').classList.contains('hidden')) renderGantt();
@@ -1870,6 +1879,8 @@ function switchView(view) {
   if (reportEl) reportEl.classList.toggle('hidden', view !== 'relatorio');
   const auditEl = document.getElementById('view-alteracoes');
   if (auditEl) auditEl.classList.toggle('hidden', view !== 'alteracoes');
+  const kanbanEl = document.getElementById('view-kanban');
+  if (kanbanEl) kanbanEl.classList.toggle('hidden', view !== 'kanban');
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.remove('bg-brand-600','text-white');
     b.classList.add('text-slate-300','hover:bg-slate-800');
@@ -1893,6 +1904,7 @@ function switchView(view) {
   if (view === 'projects') filterProjects();
   if (view === 'cronograma') renderGantt();
   if (view === 'alteracoes') initAuditView();
+  if (view === 'kanban') renderKanban();
 }
 
 function generateReport() {
@@ -2190,20 +2202,21 @@ function renderDashboardChanges() {
 }
 
 function showModalTab(tab) {
-  const details = document.getElementById('modal-tab-details');
-  const changes = document.getElementById('modal-tab-changes');
-  if (!details || !changes || !document.getElementById('modal-tab-btn-changes')) return;
-  const showChanges = tab === 'changes';
-  details.classList.toggle('hidden', showChanges);
-  changes.classList.toggle('hidden', !showChanges);
-  [['details', !showChanges], ['changes', showChanges]].forEach(([name, active]) => {
+  if (!document.getElementById('modal-tab-btn-' + tab)) return;
+  ['details', 'comments', 'changes'].forEach(name => {
+    const panel = document.getElementById('modal-tab-' + name);
     const button = document.getElementById('modal-tab-btn-' + name);
-    button.classList.toggle('border-brand-600', active);
-    button.classList.toggle('text-brand-600', active);
-    button.classList.toggle('border-transparent', !active);
-    button.classList.toggle('text-slate-500', !active);
+    const active = name === tab;
+    if (panel) panel.classList.toggle('hidden', !active);
+    if (button) {
+      button.classList.toggle('border-brand-600', active);
+      button.classList.toggle('text-brand-600', active);
+      button.classList.toggle('border-transparent', !active);
+      button.classList.toggle('text-slate-500', !active);
+    }
   });
-  if (showChanges) loadProjectChanges(currentProjectId);
+  if (tab === 'changes') loadProjectChanges(currentProjectId);
+  if (tab === 'comments') loadProjectComments(currentProjectId);
 }
 
 async function loadProjectChanges(projectId) {
@@ -2307,3 +2320,166 @@ async function showAppVersion() {
   });
 }
 showAppVersion();
+
+
+// ========== COMENTÁRIOS ==========
+const COMMENT_MAX_LENGTH = 2000;
+
+function commentHtml(comment) {
+  const mine = comment.author_id === CURRENT_USER_ID;
+  const actions = (mine ? '<button onclick="startEditComment(' + comment.id + ')" class="text-xs text-brand-600 hover:underline">Editar</button>' : '') +
+    (mine || CURRENT_IS_ADMIN ? '<button onclick="deleteComment(' + comment.id + ')" class="text-xs text-red-600 hover:underline">Excluir</button>' : '');
+  return '<div class="py-3" id="comment-' + comment.id + '"><div class="flex flex-wrap items-center gap-x-2 gap-y-1">' +
+    '<span class="text-sm font-medium text-slate-700">' + escapeHtml(comment.author_name) + '</span>' +
+    '<span class="text-xs text-slate-400">' + escapeHtml(formatDateTime(comment.created_at)) + (comment.edited_at ? ' · editado' : '') + '</span>' +
+    '<span class="ml-auto flex gap-3">' + actions + '</span></div>' +
+    '<p class="comment-body mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">' + escapeHtml(comment.body) + '</p></div>';
+}
+
+async function loadProjectComments(projectId) {
+  const container = document.getElementById('modal-tab-comments');
+  if (!container || !projectId) return;
+  container.innerHTML = '<p class="py-3 text-sm text-slate-400">Carregando comentários…</p>';
+  try {
+    const { data } = await appApiClient.get('/projects/' + encodeURIComponent(projectId) + '/comments');
+    if (currentProjectId !== projectId) return;
+    container.innerHTML =
+      '<div class="mb-3"><label for="comment-input" class="sr-only">Novo comentário</label>' +
+      '<textarea id="comment-input" rows="3" maxlength="' + COMMENT_MAX_LENGTH + '" placeholder="Escreva uma observação sobre o projeto…" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"></textarea>' +
+      '<div class="mt-1 flex items-center justify-between"><span class="text-xs text-slate-400">Visível para administradores, criador e responsáveis do projeto.</span>' +
+      '<button id="comment-submit" onclick="submitComment()" class="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-500">Comentar</button></div></div>' +
+      '<div id="comment-list" class="divide-y divide-slate-100">' +
+      (data.length ? data.map(commentHtml).join('') : '<p class="py-3 text-sm text-slate-400">Nenhum comentário ainda.</p>') + '</div>';
+  } catch (error) {
+    console.error('Erro ao carregar comentários:', error);
+    container.innerHTML = '<p class="py-3 text-sm text-red-600">' + escapeHtml(error.message || 'Não foi possível carregar os comentários.') + '</p>';
+  }
+}
+
+async function submitComment() {
+  const input = document.getElementById('comment-input');
+  const button = document.getElementById('comment-submit');
+  const body = input.value.trim();
+  if (!body) return showToast('Escreva o comentário.');
+  button.disabled = true;
+  try {
+    await appApiClient.post('/projects/' + encodeURIComponent(currentProjectId) + '/comments', { body });
+    showToast('Comentário adicionado');
+    refreshAuditWidgets();
+    await loadProjectComments(currentProjectId);
+  } catch (error) {
+    showToast(error.message || 'Não foi possível salvar o comentário.');
+    button.disabled = false;
+  }
+}
+
+function startEditComment(id) {
+  const row = document.getElementById('comment-' + id);
+  if (!row) return;
+  const current = row.querySelector('.comment-body').textContent;
+  row.querySelector('.comment-body').outerHTML =
+    '<div class="mt-1"><textarea id="comment-edit-' + id + '" rows="3" maxlength="' + COMMENT_MAX_LENGTH + '" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"></textarea>' +
+    '<div class="mt-1 flex justify-end gap-2"><button onclick="loadProjectComments(currentProjectId)" class="rounded-lg border border-slate-200 px-3 py-1 text-xs text-slate-600">Cancelar</button>' +
+    '<button onclick="saveEditComment(' + id + ')" class="rounded-lg bg-brand-600 px-3 py-1 text-xs font-medium text-white">Salvar</button></div></div>';
+  const field = document.getElementById('comment-edit-' + id);
+  field.value = current;
+  field.focus();
+}
+
+async function saveEditComment(id) {
+  const body = document.getElementById('comment-edit-' + id).value.trim();
+  if (!body) return showToast('Escreva o comentário.');
+  try {
+    await appApiClient.put('/comments/' + id, { body });
+    showToast('Comentário atualizado');
+    refreshAuditWidgets();
+    await loadProjectComments(currentProjectId);
+  } catch (error) {
+    showToast(error.message || 'Não foi possível salvar o comentário.');
+  }
+}
+
+async function deleteComment(id) {
+  if (!confirm('Tem certeza de que deseja excluir este comentário?')) return;
+  try {
+    await appApiClient.delete('/comments/' + id);
+    showToast('Comentário excluído');
+    refreshAuditWidgets();
+    await loadProjectComments(currentProjectId);
+  } catch (error) {
+    showToast(error.message || 'Não foi possível excluir o comentário.');
+  }
+}
+
+
+// ========== KANBAN ==========
+// O status do projeto vem da atividade mais recente. Por isso, mover um cartão abre o formulário de
+// nova atividade já com o status de destino: o histórico, o log e as regras de prazo continuam valendo.
+const KANBAN_STATUSES = ['Não iniciado', 'Em andamento', 'Em validação', 'Aguardando terceiro', 'Em espera', 'Bloqueado', 'Concluído'];
+
+function kanbanFilteredProjects() {
+  const query = (document.getElementById('kanban-search')?.value || '').trim().toLowerCase();
+  const priority = document.getElementById('kanban-prioridade')?.value || '';
+  const onlyMine = !!document.getElementById('kanban-mine')?.checked;
+  return DATA.projects.filter(project => {
+    if (priority && project.prioridade !== priority) return false;
+    if (onlyMine && !(project.created_by === CURRENT_USER_ID || isCurrentUserResponsible(project.id))) return false;
+    if (query && ![project.id, project.nome, project.responsavel].some(value => String(value || '').toLowerCase().includes(query))) return false;
+    return true;
+  });
+}
+
+function kanbanCardHtml(project) {
+  const editable = canEditProject(project);
+  const pendingTasks = DATA.history.reduce((count, update) => update.projeto_id !== project.id || !Array.isArray(update.tarefas)
+    ? count : count + update.tarefas.filter(task => !task.concluida).length, 0);
+  const moveSelect = editable
+    ? '<label class="sr-only" for="kanban-move-' + escapeHtml(project.id) + '">Mover ' + escapeHtml(project.id) + ' para</label>' +
+      '<select id="kanban-move-' + escapeHtml(project.id) + '" onclick="event.stopPropagation()" onchange="requestKanbanMove(' + inlineJsArgument(project.id) + ', this.value); this.value=\'\'" class="mt-2 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">' +
+      '<option value="">Mover para…</option>' + KANBAN_STATUSES.filter(status => status !== project.status).map(status => '<option value="' + escapeHtml(status) + '">' + escapeHtml(status) + '</option>').join('') + '</select>'
+    : '';
+  return '<div class="kanban-card cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-sm hover:border-brand-300" data-project-id="' + escapeHtml(project.id) + '"' +
+    (editable ? ' draggable="true" ondragstart="kanbanDragStart(event, ' + inlineJsArgument(project.id) + ')"' : '') +
+    ' onclick="openModal(' + inlineJsArgument(project.id) + ')">' +
+    '<p class="font-mono text-[11px] text-slate-400">' + escapeHtml(project.id) + '</p>' +
+    '<p class="mt-0.5 text-sm font-medium leading-snug text-slate-800">' + escapeHtml(shortText(project.nome, 90)) + '</p>' +
+    '<div class="mt-2 flex flex-wrap gap-1">' + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') + badge(situacaoBadge(project.situacao), project.situacao || '—') + '</div>' +
+    '<p class="mt-2 text-xs text-slate-500">' + escapeHtml(shortText(project.responsavel || 'Sem responsável', 40)) + (project.fim ? ' · fim ' + escapeHtml(formatDate(project.fim)) : '') + '</p>' +
+    (pendingTasks ? '<p class="mt-1 text-xs font-medium text-amber-700">' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</p>' : '') +
+    moveSelect + '</div>';
+}
+
+function renderKanban() {
+  const board = document.getElementById('kanban-board');
+  if (!board) return;
+  const projects = kanbanFilteredProjects();
+  board.innerHTML = KANBAN_STATUSES.map(status => {
+    const cards = projects.filter(project => (KANBAN_STATUSES.includes(project.status) ? project.status : 'Não iniciado') === status);
+    return '<section class="kanban-column w-72 shrink-0 rounded-2xl bg-slate-100 p-2" data-status="' + escapeHtml(status) + '" ondragover="event.preventDefault()" ondrop="kanbanDrop(event, ' + inlineJsArgument(status) + ')" aria-label="' + escapeHtml(status) + '">' +
+      '<header class="flex items-center justify-between px-1 py-1.5">' + badge(statusBadge(status), status) + '<span class="text-xs font-medium text-slate-500">' + cards.length + '</span></header>' +
+      '<div class="space-y-2">' + (cards.length ? cards.map(kanbanCardHtml).join('') : '<p class="px-1 py-3 text-center text-xs text-slate-400">Nenhum projeto</p>') + '</div></section>';
+  }).join('');
+}
+
+function kanbanDragStart(event, projectId) {
+  event.dataTransfer.setData('text/plain', projectId);
+  event.dataTransfer.effectAllowed = 'move';
+}
+
+function kanbanDrop(event, status) {
+  event.preventDefault();
+  const projectId = event.dataTransfer.getData('text/plain');
+  if (projectId) requestKanbanMove(projectId, status);
+}
+
+function requestKanbanMove(projectId, status) {
+  const project = DATA.projects.find(item => item.id === projectId);
+  if (!project || !status || status === project.status) return;
+  if (!canEditProject(project)) return showToast('Somente o criador, responsáveis ou administradores podem mover este projeto');
+  currentProjectId = projectId;
+  openUpdateForm();
+  updateOpenedFromKanban = true;
+  document.getElementById('upd-status').value = status;
+  document.getElementById('upd-texto').value = 'Projeto movido no Kanban de "' + project.status + '" para "' + status + '".';
+  document.getElementById('upd-texto').focus();
+}

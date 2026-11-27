@@ -58,7 +58,7 @@
     <div class="absolute inset-x-0 bottom-3 flex justify-center px-4">
       <div class="flex items-center gap-2.5">
         <img src="hcp-gestao-logo.png" alt="HCP Gestão · Organização Social de Saúde" class="h-6 w-auto max-w-[112px] object-contain opacity-80">
-        <span class="app-version text-[11px] font-medium text-slate-300">MonitorProjetos v1.1.0</span>
+        <span class="app-version text-[11px] font-medium text-slate-300">MonitorProjetos v1.2.0</span>
       </div>
     </div>
   </div>
@@ -88,6 +88,7 @@
           </button>
           <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium bg-brand-600 text-white">Dashboard</button>
           <button onclick="switchView('projects')" id="nav-projects" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Projetos</button>
+          <button onclick="switchView('kanban')" id="nav-kanban" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Kanban</button>
           <button onclick="switchView('cronograma')" id="nav-cronograma" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Cronograma</button>
           <button onclick="switchView('relatorio')" id="nav-relatorio" class="nav-btn hidden md:inline-flex px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Relatório</button>
           <button onclick="switchView('alteracoes')" id="nav-alteracoes" class="nav-btn hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800">Alterações <span id="nav-alteracoes-badge" class="hidden rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white"></span></button>
@@ -225,6 +226,7 @@
         </div>
         <div class="flex items-center justify-between mt-2">
           <p class="text-xs text-slate-500" id="filter-count">Mostrando 30 projetos</p>
+          <button onclick="switchView('kanban')" class="text-xs font-medium text-brand-600 hover:underline">Ver em quadro (Kanban)</button>
           <button onclick="openNewProjectModal()" class="sm:hidden text-xs font-medium text-emerald-600 flex items-center gap-1">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
             Novo Projeto
@@ -232,6 +234,25 @@
         </div>
       </div>
       <div id="project-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- ========== KANBAN ========== -->
+    <section id="view-kanban" class="hidden space-y-4 fade-in">
+      <header class="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 class="text-2xl font-bold text-slate-800">Kanban</h1>
+          <p class="text-slate-500 text-sm mt-1">Projetos por status. Ao mover um cartão, você registra a atividade que explica a mudança.</p>
+        </div>
+        <button onclick="switchView('projects')" class="text-sm font-medium text-brand-600 hover:underline">Ver em lista</button>
+      </header>
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 flex flex-col sm:flex-row gap-3 sm:items-center">
+        <input type="text" id="kanban-search" placeholder="Buscar por nome, ID ou responsável..." oninput="renderKanban()" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-brand-500">
+        <select id="kanban-prioridade" onchange="renderKanban()" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-brand-500">
+          <option value="">Todas prioridades</option><option value="Alta">Alta</option><option value="Média">Média</option><option value="Baixa">Baixa</option>
+        </select>
+        <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="kanban-mine" onchange="renderKanban()"> Só meus projetos</label>
+      </div>
+      <div id="kanban-board" class="flex gap-3 overflow-x-auto pb-3"></div>
     </section>
 
     <!-- ========== CRONOGRAMA (GANTT) ========== -->
@@ -326,7 +347,7 @@
   <footer class="border-t border-slate-200/70 bg-white/70">
     <div class="mx-auto flex max-w-7xl items-center justify-center gap-2.5 px-4 py-2.5 sm:px-6">
       <img src="hcp-gestao-logo.png" alt="HCP Gestão · Organização Social de Saúde" class="h-6 w-auto max-w-[112px] object-contain opacity-60">
-      <span class="app-version text-[11px] font-medium text-slate-500">MonitorProjetos v1.1.0</span>
+      <span class="app-version text-[11px] font-medium text-slate-500">MonitorProjetos v1.2.0</span>
     </div>
   </footer>
 
