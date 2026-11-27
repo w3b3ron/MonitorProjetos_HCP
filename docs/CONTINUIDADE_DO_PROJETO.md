@@ -4,7 +4,7 @@ Guia conciso para desenvolvedores e agentes de IA. Serve como mapa inicial; ante
 
 ## Estado do código
 
-- A versão `1.1.0` está na branch `main`, commit `200034d` (12/11/2026).
+- A versão `1.2.0` (comentários e Kanban) está na branch `main` desde 27/11/2026; a `1.1.0` estava no commit `200034d` (12/11/2026).
 - O deploy em produção não foi verificado neste ambiente. Confirme com a equipe de operação antes de assumir qual commit está no servidor.
 - A suíte Python executada antes da integração passou com 161 testes. Os scripts de backup foram testados em Linux/PostgreSQL; o teste real dos scripts PowerShell no servidor Windows continua pendente.
 - Não existe migração Alembic. Alterações existentes de schema são incrementais e ficam em `api/database.py`.
@@ -77,7 +77,7 @@ Use `.env.example` como referência de configuração; os testes isolam o banco 
 - [Implantação com Docker](docker_deploy.md): primeiro boot, rede e atualização.
 - [Implantação Linux sem Docker](deploy_sem_docker.md): API `systemd` e frontend Nginx.
 - [Backup e restauração](Backup_e_Restauracao.md): retenção de 14 dias e teste em banco isolado.
-- [Manual principal](Manual_MonitorProjetos_HCP.pdf) e [anexo v1.1.0](Manual_Novidades_v1.1.0.pdf): instruções para usuários e TI.
+- [Manual principal](Manual_MonitorProjetos_HCP.pdf) e [anexo v1.1.0](Manual_Novidades_v1.1.0.pdf) e [anexo v1.2.0](Manual_Novidades_v1.2.0.pdf): instruções para usuários e TI.
 
 Antes de atualizar, faça backup protegido fora do repositório, valide a restauração em banco isolado e siga o procedimento adequado ao ambiente real. Nunca use `docker compose down -v` para atualização.
 

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Monitor de Projetos HCP — Novidades da versão 1.2.0</title>
+<style>
+@page { size: A4; margin: 18mm 17mm; }
+:root { --ink:#1e293b; --muted:#64748b; --line:#e2e8f0; --brand:#0f766e; --soft:#f1f5f9; --warn:#b45309; }
+* { box-sizing:border-box; }
+body { font: 10.5pt/1.5 "Segoe UI", Arial, sans-serif; color:var(--ink); margin:0; }
+h1 { font-size:22pt; margin:0 0 4pt; color:var(--brand); }
+.sub { color:var(--muted); margin:0 0 14pt; }
+h2 { font-size:14pt; margin:20pt 0 6pt; padding-bottom:3pt; border-bottom:2px solid var(--brand); break-after:avoid; }
+h3 { font-size:11pt; margin:12pt 0 3pt; break-after:avoid; }
+p { margin:4pt 0; } ul,ol { margin:4pt 0 4pt 16pt; padding:0; } li { margin:2pt 0; }
+table { border-collapse:collapse; width:100%; margin:8pt 0; font-size:9.5pt; break-inside:avoid; }
+th,td { border:1px solid var(--line); padding:4pt 6pt; text-align:left; vertical-align:top; }
+th { background:var(--soft); }
+.box { background:var(--soft); border-left:3px solid var(--brand); padding:6pt 9pt; margin:8pt 0; break-inside:avoid; }
+.box.warn { border-left-color:var(--warn); }
+code { background:var(--soft); padding:0 3pt; border-radius:2pt; font-size:9.5pt; }
+.new { break-before:page; }
+</style></head><body>
+
+<h1>Novidades da versão 1.2.0</h1>
+<p class="sub">Segundo anexo ao Manual do Monitor de Projetos HCP · Novembro de 2026</p>
+
+<p>Este anexo complementa o manual principal e o anexo da versão 1.1.0. Tudo o que não aparece aqui continua como antes.</p>
+
+<table>
+<tr><th>Novidade</th><th>Quem percebe</th><th>Onde ver</th></tr>
+<tr><td>Comentários nos projetos</td><td>Administrador, criador e responsáveis</td><td>Aba Comentários dentro do projeto</td></tr>
+<tr><td>Kanban</td><td>Todos veem; quem edita o projeto move</td><td>Menu Kanban e link "Ver em quadro" na lista de projetos</td></tr>
+</table>
+
+<h2>1. Comentários nos projetos</h2>
+<p>Dentro do projeto, a aba <b>Comentários</b> funciona como um espaço de conversa e observações sobre o projeto, separado das atividades. Ela aparece ao lado de <b>Detalhes</b> e <b>Alterações</b>.</p>
+<h3>Quem acessa</h3>
+<table>
+<tr><th>Perfil</th><th>Pode ler e comentar</th></tr>
+<tr><td>Administrador</td><td>Sim, em todos os projetos</td></tr>
+<tr><td>Criador do projeto</td><td>Sim</td></tr>
+<tr><td>Responsável pelo projeto</td><td>Sim</td></tr>
+<tr><td>Demais usuários</td><td>Não veem a aba e não têm acesso aos comentários</td></tr>
+</table>
+<h3>Como usar</h3>
+<ol>
+<li>Abra o projeto e clique em <b>Comentários</b>.</li>
+<li>Escreva a observação (até 2.000 caracteres) e clique em <b>Comentar</b>. Os comentários aparecem em ordem, do mais antigo ao mais novo, com o nome do autor, a data e a hora.</li>
+<li>Para corrigir o seu comentário, clique em <b>Editar</b>; ele passa a mostrar a marca "editado".</li>
+<li>Para remover, clique em <b>Excluir</b> e confirme.</li>
+</ol>
+<ul>
+<li>Cada pessoa edita apenas o próprio comentário. O administrador não reescreve a fala de outra pessoa, mas pode excluir comentários de qualquer autor.</li>
+<li>Criar, editar e excluir um comentário fica registrado no <b>log de alterações</b>, com o texto anterior e o novo (nele aparece só um trecho de cerca de 300 caracteres). O registro não pode ser apagado.</li>
+<li>Comentários novos de outras pessoas entram no aviso <i>"Novas alterações desde sua última visita"</i> dos responsáveis.</li>
+<li>Se o projeto for excluído, os comentários dele também são excluídos. Se o usuário autor for excluído, o comentário permanece com o nome dele.</li>
+</ul>
+<div class="box warn">Os comentários são internos. Evite informar dados pessoais de pacientes ou de funcionários neles.</div>
+
+<h2>2. Kanban</h2>
+<p>O menu <b>Kanban</b> mostra os projetos em quadro, com uma coluna por status: Não iniciado, Em andamento, Em validação, Aguardando terceiro, Em espera, Bloqueado e Concluído. No celular, a tela é aberta pelo link <b>Ver em quadro (Kanban)</b> da lista de projetos.</p>
+<p>Cada cartão mostra o ID, o nome, a prioridade, a situação de prazo (no prazo, atenção ou atrasado), o responsável, a data final e o número de tarefas pendentes. Clicar no cartão abre o projeto. É possível buscar por nome, ID ou responsável, filtrar por prioridade e marcar <b>Só meus projetos</b>.</p>
+<h3>Mover um projeto de coluna</h3>
+<p>O status de um projeto é sempre o da <b>atividade mais recente</b>. Por isso, mover um cartão não troca o status direto: o sistema abre o formulário de <b>nova atividade</b> já com o status de destino e um texto sugerido ("Projeto movido no Kanban de … para …"), para que o motivo da mudança fique registrado.</p>
+<ol>
+<li>Arraste o cartão para a coluna desejada, ou use o seletor <b>Mover para…</b> do próprio cartão (é a forma indicada no celular).</li>
+<li>Complete o formulário da atividade (descrição, próxima ação, datas e tarefas, se houver).</li>
+<li>Salve. O cartão muda de coluna e o projeto passa a ter o novo status, com a atividade no histórico e no log.</li>
+</ol>
+<div class="box">Se você fechar o formulário sem salvar, nada muda. Só administrador, criador e responsáveis do projeto movem cartões; os demais usuários apenas visualizam o quadro. As regras de prazo e atraso, como a atividade com data final posterior ao fim do projeto, valem do mesmo jeito que no registro normal de atividades.</div>
+
+<h2>3. Para a equipe de TI</h2>
+<table>
+<tr><th>Tema</th><th>O que mudou</th></tr>
+<tr><td>Versão</td><td>O rodapé do site e a API passam a mostrar <b>v1.2.0</b>. Se os dois estiverem com versões diferentes, falta atualizar algum arquivo.</td></tr>
+<tr><td>Banco de dados</td><td>Ao reiniciar a API, a tabela <code>project_comments</code> é criada sozinha. Nenhum dado existente é alterado.</td></tr>
+<tr><td>Arquivos</td><td><code>api\audit.py</code>, <code>api\models.py</code>, <code>api\routes.py</code>, <code>api\version.py</code>, <code>css\tailwind.css</code>, <code>index.html</code>, <code>js\api-client.js</code> e <code>js\app.js</code>.</td></tr>
+<tr><td>Depois de atualizar</td><td>Reiniciar a API e pedir que os usuários pressionem <b>Ctrl+F5</b>.</td></tr>
+</table>
+</body></html>

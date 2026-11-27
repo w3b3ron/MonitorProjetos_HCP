@@ -23,9 +23,10 @@ O site fica em `http://localhost:8080` por padrão. Para instruções completas 
 
 - [Manual do usuário e da implantação (PDF)](Manual_MonitorProjetos_HCP.pdf)
 - [Novidades da versão 1.1.0 (PDF)](Manual_Novidades_v1.1.0.pdf)
+- [Novidades da versão 1.2.0 (PDF)](Manual_Novidades_v1.2.0.pdf)
 - [Instalação Linux sem Docker](deploy_sem_docker.md)
 - [Backup e restauração](Backup_e_Restauracao.md)
 - [Importação de dados CSV](Importacao_CSV.md)
 - [Guia técnico para continuidade do desenvolvimento](CONTINUIDADE_DO_PROJETO.md)
 
-O manual principal foi escrito para a versão v1.008. O anexo v1.1.0 complementa esse manual e prevalece quando descreve fluxos alterados nessa versão. O HTML em `fonte/` é o arquivo editável usado para gerar o anexo.
+O manual principal foi escrito para a versão v1.008. Os anexos v1.1.0 e v1.2.0 complementam esse manual e prevalecem quando descrevem fluxos alterados nessas versões. O HTML em `fonte/` é o arquivo editável usado para gerar o anexo.
