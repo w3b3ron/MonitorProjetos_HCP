@@ -14,7 +14,7 @@ let CURRENT_USER_ID = null;
 let currentProjectId = null;
 // Versão dos arquivos do site; deve ser igual à de api/version.py (um teste confere).
 const APP_VERSION = '1.2.0';
-const APP_RELEASED = '2026-11-11';
+const APP_RELEASED = '2026-11-27';
 let projectVersionAtOpen = null; // Para controle de concorrência
 let activityVersionAtOpen = null; // Versão da atividade aberta para edição
 let projectIdAtOpen = null;
