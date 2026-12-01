@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -30,6 +30,20 @@ class User(Base):
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Não iniciado', 'No prazo', 'Atrasado', 'Pausado', 'Bloqueado', 'Concluído')",
+            name="ck_projects_status_allowed",
+        ),
+        CheckConstraint(
+            "percentual_conclusao BETWEEN 0 AND 100",
+            name="ck_projects_percentual_conclusao_range",
+        ),
+        CheckConstraint(
+            "etapa IN ('Não iniciado', 'Em andamento', 'Em validação', 'Aguardando terceiro', 'Em espera', 'Bloqueado', 'Concluído')",
+            name="ck_projects_etapa_allowed",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
     nome: Mapped[str] = mapped_column(String(300))
@@ -38,10 +52,22 @@ class Project(Base):
     unidades: Mapped[str] = mapped_column(Text, default="")
     beneficios: Mapped[str] = mapped_column(Text, default="")
     responsavel: Mapped[str] = mapped_column(Text, default="")
+    objetivo: Mapped[str] = mapped_column(Text, default="", server_default="")
+    area_solicitante: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    solicitante: Mapped[str] = mapped_column(String(200), default="", server_default="")
     prioridade: Mapped[str] = mapped_column(String(40), default="Média")
+    criticidade: Mapped[str] = mapped_column(String(40), default="Média", server_default="Média")
     inicio: Mapped[date | None] = mapped_column(Date, nullable=True)
     fim: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fim_previsto: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fim_real: Mapped[date | None] = mapped_column(Date, nullable=True)
+    percentual_conclusao: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    tecnologias: Mapped[str] = mapped_column(Text, default="", server_default="")
+    dependencias: Mapped[str] = mapped_column(Text, default="", server_default="")
+    riscos: Mapped[str] = mapped_column(Text, default="", server_default="")
+    esforco_horas: Mapped[float] = mapped_column(Float, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(80), default="Não iniciado")
+    etapa: Mapped[str] = mapped_column(String(40), default="Não iniciado", server_default="Não iniciado")
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -49,6 +75,36 @@ class Project(Base):
     history: Mapped[list["History"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     responsibles: Mapped[list["ProjectResponsible"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     comments: Mapped[list["ProjectComment"]] = relationship(cascade="all, delete-orphan")
+    entregas: Mapped[list["Entrega"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan", order_by="Entrega.id",
+    )
+
+
+class Entrega(Base):
+    __tablename__ = "entregas"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Pendente', 'Em andamento', 'Concluído', 'Atrasado')",
+            name="ck_entregas_status_allowed",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    projeto_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    descricao: Mapped[str] = mapped_column(Text)
+    data_prevista: Mapped[date | None] = mapped_column(Date, nullable=True)
+    data_real: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(40), default="Pendente", server_default="Pendente")
+    responsavel: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now(),
+    )
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc), server_default=func.now(),
+    )
+
+    project: Mapped[Project] = relationship(back_populates="entregas")
 
 
 class History(Base):

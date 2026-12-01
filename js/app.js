@@ -12,6 +12,7 @@ let CURRENT_IS_ADMIN = false;
 let CURRENT_USER_ID = null;
 
 let currentProjectId = null;
+let updateOpenedFromKanban = false;
 // Versão dos arquivos do site; deve ser igual à de api/version.py (um teste confere).
 const APP_VERSION = '1.2.0';
 const APP_RELEASED = '2026-11-27';
@@ -79,7 +80,7 @@ function init() {
 function recalculateProject(p) {
   const hist = DATA.history.filter(h => h.projeto_id === p.id);
   if (hist.length === 0) {
-    p.pct = p.status === 'Concluído' ? 1 : 0;
+    p.pct = p.etapa === 'Concluído' ? 1 : Math.max(0, Math.min(1, (Number(p.percentual_conclusao) || 0) / 100));
   } else {
     const progress = hist.reduce((total, activity) => {
       const tasks = Array.isArray(activity.tarefas)
@@ -218,7 +219,7 @@ function prioridadeBadge(p) {
 }
 
 function statusBadge(s) {
-  return ({ 'Concluído':'bg-emerald-100 text-emerald-800','Em andamento':'bg-brand-100 text-brand-800','Em validação':'bg-violet-100 text-violet-800','Em espera':'bg-slate-100 text-slate-600','Não iniciado':'bg-slate-100 text-slate-500','Aguardando terceiro':'bg-orange-100 text-orange-800','Bloqueado':'bg-red-100 text-red-700' })[s] || 'bg-slate-100 text-slate-600';
+  return ({ 'Concluído':'bg-emerald-100 text-emerald-800','Em andamento':'bg-brand-100 text-brand-800','Em validação':'bg-violet-100 text-violet-800','Em espera':'bg-slate-100 text-slate-600','Não iniciado':'bg-slate-100 text-slate-500','Aguardando terceiro':'bg-orange-100 text-orange-800','Bloqueado':'bg-red-100 text-red-700','No prazo':'bg-emerald-100 text-emerald-800','Atrasado':'bg-red-100 text-red-800','Pausado':'bg-slate-100 text-slate-600' })[s] || 'bg-slate-100 text-slate-600';
 }
 
 function frenteFromId(id) {
@@ -889,9 +890,9 @@ function renderDashboard() {
     return '<div><div class="flex justify-between text-sm mb-1"><span class="text-slate-600">' + f + ' <span class="text-slate-400">(' + items.length + ')</span></span><span class="font-medium">' + formatPct(avg) + '</span></div><div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(avg) + ' progress-bar rounded-full" style="width:' + (avg*100) + '%"></div></div></div>';
   }).join('');
 
-  const exec = projects.filter(p => ['Em andamento','Em validação','Aguardando terceiro'].includes(p.status));
+  const exec = projects.filter(p => ['Em andamento','Em validação','Aguardando terceiro'].includes(p.etapa));
   document.getElementById('em-execucao').innerHTML = exec.length ? exec.map(p =>
-    '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="w-full text-left p-3 rounded-xl hover:bg-slate-50 border border-slate-100 transition"><div class="flex items-center justify-between gap-2"><span class="font-mono text-xs text-brand-600">' + escapeHtml(p.id) + '</span>' + badge(statusBadge(p.status), p.status || '—') + '</div><p class="text-sm text-slate-700 mt-1 line-clamp-1">' + escapeHtml(p.nome) + '</p><div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div></button>'
+    '<button onclick="openModal(' + inlineJsArgument(p.id) + ')" class="w-full text-left p-3 rounded-xl hover:bg-slate-50 border border-slate-100 transition"><div class="flex items-center justify-between gap-2"><span class="font-mono text-xs text-brand-600">' + escapeHtml(p.id) + '</span>' + badge(statusBadge(p.etapa), p.etapa || '—') + '</div><p class="text-sm text-slate-700 mt-1 line-clamp-1">' + escapeHtml(p.nome) + '</p><div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full" style="width:' + ((p.pct||0)*100) + '%"></div></div></button>'
   ).join('') : '<p class="text-sm text-slate-400">Nenhum projeto em execução no momento.</p>';
 
   renderPortfolioAlerts(projects);
@@ -927,7 +928,7 @@ function renderPortfolioAlertCard(project) {
   return '<button type="button" onclick="openModal(' + inlineJsArgument(project.id) + ')" class="w-full min-w-0 rounded-lg border p-3 text-left transition hover:shadow-sm ' + cardStyle + '">' +
     '<div class="mb-2 flex items-start justify-between gap-2"><span class="rounded bg-white/80 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700">' + escapeHtml(project.id) + '</span>' + badge(situacaoBadge(project.situacao), project.situacao) + '</div>' +
     '<h4 class="mb-2 line-clamp-2 text-sm font-semibold leading-snug text-slate-800">' + escapeHtml(project.nome) + '</h4>' +
-    '<div class="mb-2 flex flex-wrap gap-1.5">' + badge('bg-sky-100 text-sky-800', projectType(project)) + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') + badge(statusBadge(project.status), project.status || '—') + '</div>' +
+    '<div class="mb-2 flex flex-wrap gap-1.5">' + badge('bg-sky-100 text-sky-800', projectType(project)) + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') + badge(statusBadge(project.etapa), project.etapa || '—') + '</div>' +
     (pendingTasks ? '<div class="mb-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</div>' : '') +
     '<p class="truncate text-xs text-slate-600"><span class="font-medium text-slate-700">Resp:</span> ' + escapeHtml(project.responsavel || '—') + '</p>' +
     '<p class="mt-1 text-xs font-medium ' + (overdue ? 'text-red-700' : 'text-amber-700') + '">Fim: ' + escapeHtml(formatDate(project.fim)) + ' · ' + escapeHtml(deadline) + '</p>' +
@@ -998,7 +999,7 @@ function renderProjectCard(p) {
   return '<button type="button" onclick="openModal(' + inlineJsArgument(p.id) + ')" class="card-hover text-left rounded-2xl border shadow-sm p-5 ' + completedCardStyle + '">' +
   '<div class="flex items-start justify-between gap-2 mb-2"><span class="font-mono text-xs font-semibold text-brand-600 bg-brand-50 px-2 py-0.5 rounded">' + escapeHtml(p.id) + '</span>' + badge(situacaoBadge(p.situacao), p.situacao) + '</div>' +
   '<h3 class="font-semibold text-slate-800 text-sm leading-snug mb-2 line-clamp-2">' + escapeHtml(p.nome) + '</h3>' +
-  '<div class="flex flex-wrap gap-1.5 mb-3">' + badge('bg-sky-100 text-sky-800', projectType(p)) + ' ' + badge(prioridadeBadge(p.prioridade), p.prioridade || '—') + ' ' + badge(statusBadge(p.status), p.status || '—') + '</div>' +
+  '<div class="flex flex-wrap gap-1.5 mb-3">' + badge('bg-sky-100 text-sky-800', projectType(p)) + ' ' + badge(prioridadeBadge(p.prioridade), p.prioridade || '—') + ' ' + badge(statusBadge(p.etapa), p.etapa || '—') + '</div>' +
   activityAlertIndicator +
   pendingTasksIndicator +
   '<div class="space-y-1 text-xs text-slate-500 mb-3"><p><span class="font-medium text-slate-600">Resp:</span> ' + escapeHtml(p.responsavel||'—') + '</p><p><span class="font-medium text-slate-600">Unidades:</span> ' + escapeHtml(p.unidades||'—') + '</p><p>' + escapeHtml(formatDate(p.inicio)) + ' → ' + escapeHtml(formatDate(p.fim)) + (p.dias_restantes!==null ? ' · <span class="' + (p.dias_restantes<=3?'text-amber-600 font-medium':'') + '">' + escapeHtml(p.dias_restantes) + 'd</span>' : '') + '</p></div>' +
@@ -1141,7 +1142,8 @@ function openModal(id) {
     '<div class="grid grid-cols-2 gap-3">' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Prioridade</p>' + badge(prioridadeBadge(p.prioridade), p.prioridade||'—') + '</div>' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Tipo</p>' + badge('bg-sky-100 text-sky-800', projectType(p)) + '</div>' +
-    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Status Atual</p>' + badge(statusBadge(p.status), p.status||'—') + '</div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Etapa atual</p>' + badge(statusBadge(p.etapa), p.etapa||'—') + '</div>' +
+    '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Situação do prazo</p>' + badge(statusBadge(p.status), p.status||'—') + '</div>' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Responsável</p><p class="text-sm font-medium text-slate-800">' + escapeHtml(p.responsavel||'—') + '</p></div>' +
     '<div class="bg-slate-50 rounded-xl p-3"><p class="text-xs text-slate-500 mb-0.5">Unidades</p><p class="text-sm font-medium text-slate-800">' + escapeHtml(p.unidades||'—') + '</p></div></div>' +
     '<div><p class="text-xs font-medium text-slate-500 mb-1">Progresso</p><div class="flex items-center gap-3"><div class="flex-1 h-3 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ' + pctColor(p.pct) + ' rounded-full progress-bar" style="width:' + ((p.pct||0)*100) + '%"></div></div><span class="text-lg font-bold text-slate-800">' + formatPct(p.pct) + '</span></div></div>' +
@@ -1380,7 +1382,7 @@ async function saveUpdate(e) {
       alert(err.message);
       await loadData();
       closeUpdateForm();
-      openModal(pid);
+      if (!fromKanban) openModal(pid);
       return;
     }
     alert('Erro ao salvar atividade: ' + err.message);
@@ -1506,7 +1508,7 @@ function openEditProject() {
   document.getElementById('proj-inicio').value = p.inicio || '';
   document.getElementById('proj-fim').value = p.fim || '';
   document.getElementById('proj-prioridade').value = p.prioridade || 'Média';
-  document.getElementById('proj-status').value = p.status || 'Não iniciado';
+  document.getElementById('proj-status').value = p.etapa || 'Não iniciado';
   document.getElementById('proj-submit-btn').textContent = 'Salvar Alterações';
   document.getElementById('form-project').classList.remove('hidden');
 }
@@ -1547,7 +1549,7 @@ async function saveProject(e) {
     prioridade: document.getElementById('proj-prioridade').value,
     inicio: document.getElementById('proj-inicio').value || null,
     fim: document.getElementById('proj-fim').value || null,
-    status: document.getElementById('proj-status').value,
+    etapa: document.getElementById('proj-status').value,
     responsible_ids: responsibleIds,
   };
 
@@ -1870,9 +1872,123 @@ function renderGantt() {
   }
 }
 
+const KANBAN_STATUSES = [
+  'Não iniciado', 'Em andamento', 'Em validação', 'Aguardando terceiro',
+  'Em espera', 'Bloqueado', 'Concluído',
+];
+
+function kanbanFilteredProjects() {
+  const query = (document.getElementById('kanban-search')?.value || '').trim().toLowerCase();
+  const priority = document.getElementById('kanban-prioridade')?.value || '';
+  const onlyMine = !!document.getElementById('kanban-mine')?.checked;
+  return DATA.projects.filter(project => {
+    if (priority && project.prioridade !== priority) return false;
+    if (onlyMine && !(project.created_by === CURRENT_USER_ID || isCurrentUserResponsible(project.id))) return false;
+    if (query && ![project.id, project.nome, project.responsavel].some(value => String(value || '').toLowerCase().includes(query))) return false;
+    return true;
+  });
+}
+
+function kanbanCardHtml(project) {
+  const editable = canEditProject(project);
+  const pendingTasks = DATA.history.reduce((count, update) => update.projeto_id !== project.id || !Array.isArray(update.tarefas)
+    ? count : count + update.tarefas.filter(task => !task.concluida).length, 0);
+  const owners = (project.responsavel || '').split(',').map(name => name.trim()).filter(Boolean);
+  const ownerLabel = owners.length ? owners.join(', ') : 'Sem responsável';
+  const ownerAvatars = owners.slice(0, 3).map(name => {
+    const words = name.split(/\s+/).filter(Boolean);
+    const initials = words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || '?').slice(0, 2);
+    return '<span class="kanban-avatar" title="' + escapeHtml(name) + '">' + escapeHtml(initials.toUpperCase()) + '</span>';
+  }).join('') + (owners.length > 3
+    ? '<span class="kanban-avatar kanban-avatar-more" title="' + (owners.length - 3) + ' outros responsáveis">+' + (owners.length - 3) + '</span>'
+    : '');
+  const progress = Math.max(0, Math.min(100, Math.round((Number(project.pct) || 0) * 100)));
+  const endDate = project.fim_previsto || project.fim;
+  const moveSelect = editable
+    ? '<label class="sr-only" for="kanban-move-' + escapeHtml(project.id) + '">Mover ' + escapeHtml(project.id) + ' para</label>' +
+      '<select id="kanban-move-' + escapeHtml(project.id) + '" onclick="event.stopPropagation()" onchange="requestKanbanMove(' + inlineJsArgument(project.id) + ', this.value); this.value=\'\'" class="mt-2 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">' +
+      '<option value="">Mover para…</option>' + KANBAN_STATUSES.filter(stage => stage !== project.etapa).map(stage => '<option value="' + escapeHtml(stage) + '">' + escapeHtml(stage) + '</option>').join('') + '</select>'
+    : '';
+  return '<article class="kanban-card' + (editable ? ' kanban-card-editable' : '') + ' cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-sm hover:border-brand-300" data-project-id="' + escapeHtml(project.id) + '"' +
+    (editable ? ' draggable="true" ondragstart="kanbanDragStart(event, ' + inlineJsArgument(project.id) + ')" ondragend="kanbanDragEnd(event)"' : '') +
+    ' onclick="openModal(' + inlineJsArgument(project.id) + ')">' +
+    '<div class="flex items-center justify-between gap-2"><p class="font-mono text-[11px] text-slate-400">' + escapeHtml(project.id) + '</p>' +
+    (editable ? '<span class="kanban-drag-handle" aria-hidden="true" title="Arraste para mover">⠿</span>' : '') + '</div>' +
+    '<p class="mt-0.5 text-sm font-medium leading-snug text-slate-800">' + escapeHtml(shortText(project.nome, 90)) + '</p>' +
+    '<div class="mt-2 flex flex-wrap gap-1">' + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') +
+      badge(situacaoBadge(project.situacao), project.situacao || '—') + '</div>' +
+    '<div class="mt-3 flex items-center justify-between gap-2"><div class="kanban-avatars" aria-label="Responsáveis: ' + escapeHtml(ownerLabel) + '">' +
+    (ownerAvatars || '<span class="text-xs text-slate-500">' + escapeHtml(ownerLabel) + '</span>') + '</div>' +
+    (endDate ? '<span class="text-xs text-slate-500" title="Fim previsto">◷ ' + escapeHtml(formatDate(endDate)) + '</span>' : '') + '</div>' +
+    '<div class="mt-3 flex items-center gap-2" aria-label="Conclusão: ' + progress + '%"><div class="kanban-progress-track"><div class="kanban-progress-fill" style="width:' + progress + '%"></div></div><span class="text-[11px] font-medium text-slate-500">' + progress + '%</span></div>' +
+    (pendingTasks ? '<p class="mt-2 text-xs font-medium text-amber-700">' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</p>' : '') +
+    moveSelect + '</article>';
+}
+
+function renderKanban() {
+  const board = document.getElementById('kanban-board');
+  if (!board) return;
+  const projects = kanbanFilteredProjects();
+  board.innerHTML = KANBAN_STATUSES.map((stage, index) => {
+    const cards = projects.filter(project => (KANBAN_STATUSES.includes(project.etapa) ? project.etapa : 'Não iniciado') === stage);
+    return '<section class="kanban-column kanban-column-' + index + ' w-72 shrink-0 rounded-2xl bg-slate-100 p-2" data-status="' + escapeHtml(stage) + '" ondragover="kanbanDragOver(event)" ondragenter="kanbanDragEnter(event)" ondragleave="kanbanDragLeave(event)" ondrop="kanbanDrop(event, ' + inlineJsArgument(stage) + ')" aria-label="' + escapeHtml(stage) + '">' +
+      '<header class="kanban-column-header flex items-center justify-between px-1 py-1.5">' + badge(statusBadge(stage), stage) + '<span class="kanban-column-count">' + cards.length + '</span></header>' +
+      '<div class="kanban-column-cards space-y-2">' + (cards.length ? cards.map(kanbanCardHtml).join('') : '<p class="kanban-empty px-1 py-3 text-center text-xs text-slate-400">Nenhum projeto</p>') + '</div></section>';
+  }).join('');
+}
+
+function kanbanDragStart(event, projectId) {
+  event.dataTransfer.setData('text/plain', projectId);
+  event.dataTransfer.effectAllowed = 'move';
+  event.currentTarget.classList.add('is-dragging');
+  document.getElementById('kanban-board')?.classList.add('is-dragging');
+}
+
+function kanbanDragEnd(event) {
+  event.currentTarget.classList.remove('is-dragging');
+  document.querySelectorAll('.kanban-column.is-drop-target').forEach(column => column.classList.remove('is-drop-target'));
+  document.getElementById('kanban-board')?.classList.remove('is-dragging');
+}
+
+function kanbanDragOver(event) {
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+}
+
+function kanbanDragEnter(event) {
+  const column = event.currentTarget;
+  if (!column.contains(event.relatedTarget)) column.classList.add('is-drop-target');
+}
+
+function kanbanDragLeave(event) {
+  const column = event.currentTarget;
+  if (!column.contains(event.relatedTarget)) column.classList.remove('is-drop-target');
+}
+
+function kanbanDrop(event, stage) {
+  event.preventDefault();
+  event.currentTarget.classList.remove('is-drop-target');
+  const projectId = event.dataTransfer.getData('text/plain');
+  if (projectId) requestKanbanMove(projectId, stage);
+}
+
+function requestKanbanMove(projectId, stage) {
+  const project = DATA.projects.find(item => item.id === projectId);
+  if (!project || !stage || stage === project.etapa) return;
+  if (!canEditProject(project)) return showToast('Somente o criador, responsáveis ou administradores podem mover este projeto');
+  currentProjectId = projectId;
+  openUpdateForm();
+  updateOpenedFromKanban = true;
+  document.getElementById('upd-status').value = stage;
+  document.getElementById('upd-texto').value = 'Projeto movido no Kanban de "' + project.etapa + '" para "' + stage + '".';
+  document.getElementById('upd-texto').focus();
+}
+
 function switchView(view) {
   document.getElementById('view-dashboard').classList.toggle('hidden', view !== 'dashboard');
   document.getElementById('view-projects').classList.toggle('hidden', view !== 'projects');
+  const kanbanEl = document.getElementById('view-kanban');
+  if (kanbanEl) kanbanEl.classList.toggle('hidden', view !== 'kanban');
   const cronEl = document.getElementById('view-cronograma');
   if (cronEl) cronEl.classList.toggle('hidden', view !== 'cronograma');
   const reportEl = document.getElementById('view-relatorio');
@@ -1891,6 +2007,11 @@ function switchView(view) {
   document.getElementById('mnav-dashboard').classList.toggle('text-slate-400', view!=='dashboard');
   document.getElementById('mnav-projects').classList.toggle('text-brand-600', view==='projects');
   document.getElementById('mnav-projects').classList.toggle('text-slate-400', view!=='projects');
+  const mKanban = document.getElementById('mnav-kanban');
+  if (mKanban) {
+    mKanban.classList.toggle('text-brand-600', view==='kanban');
+    mKanban.classList.toggle('text-slate-400', view!=='kanban');
+  }
   const mCron = document.getElementById('mnav-cronograma');
   if (mCron) {
     mCron.classList.toggle('text-brand-600', view==='cronograma');
@@ -1902,6 +2023,7 @@ function switchView(view) {
     mReport.classList.toggle('text-slate-400', view!=='relatorio');
   }
   if (view === 'projects') filterProjects();
+  if (view === 'kanban') renderKanban();
   if (view === 'cronograma') renderGantt();
   if (view === 'alteracoes') initAuditView();
   if (view === 'kanban') renderKanban();
@@ -1971,9 +2093,9 @@ function renderReportContent(projects) {
     if (!project.responsavel) project.responsavel = 'A definir';
   });
 
-  const completed = projects.filter(project => project.status === 'Concluído');
-  const notStarted = projects.filter(project => project.status === 'Não iniciado');
-  const underway = projects.filter(project => !['Concluído', 'Não iniciado'].includes(project.status));
+  const completed = projects.filter(project => project.etapa === 'Concluído');
+  const notStarted = projects.filter(project => project.etapa === 'Não iniciado');
+  const underway = projects.filter(project => !['Concluído', 'Não iniciado'].includes(project.etapa));
   const generatedAt = new Date();
   const projectRows = (items, type) => items.map(project => renderReportRow(project, type)).join('');
   const summary = renderReportSummary(projects);
@@ -2037,8 +2159,8 @@ function renderReportContent(projects) {
 
 function renderReportSummary(projects) {
   const total = projects.length;
-  const completed = projects.filter(project => project.status === 'Concluído').length;
-  const inProgress = projects.filter(project => project.status === 'Em andamento').length;
+  const completed = projects.filter(project => project.etapa === 'Concluído').length;
+  const inProgress = projects.filter(project => project.etapa === 'Em andamento').length;
   const pending = total - completed - inProgress;
 
   return `
@@ -2063,7 +2185,7 @@ function renderReportRow(project, type) {
   let cells;
 
   if (type === 'follow-up') {
-    const progress = `${escapeHtml(project.status)} · ${formatPct(project.pct)}`;
+    const progress = `${escapeHtml(project.etapa)} · ${formatPct(project.pct)}`;
     const followUp = [history?.relacao ? `Impedimento: ${history.relacao}` : '', history?.proxima_acao || 'Próximo passo não informado.']
       .filter(Boolean).map(escapeHtml).join(' ');
     cells = `<td>${name}</td><td>${progress}</td><td>${responsible}</td><td>${escapeHtml(deadline)}</td><td>${followUp}</td>`;
@@ -2082,7 +2204,7 @@ function renderReportRow(project, type) {
 }
 
 function renderReportAttention(projects) {
-  const activeProjects = projects.filter(project => project.status !== 'Concluído');
+  const activeProjects = projects.filter(project => project.etapa !== 'Concluído');
   const overdueProjects = activeProjects
     .filter(project => project.fim && project.fim < todayISO())
     .sort((a, b) => a.fim.localeCompare(b.fim));
@@ -2093,7 +2215,7 @@ function renderReportAttention(projects) {
     .map(project => `${project.nome} (${formatDate(project.fim)})`);
   const dependentProjects = activeProjects.filter(project => {
     const history = latestProjectHistory(project.id);
-    return ['Em espera', 'Em validação', 'Aguardando terceiro', 'Bloqueado'].includes(project.status) || Boolean(history?.relacao);
+    return ['Em espera', 'Em validação', 'Aguardando terceiro', 'Bloqueado'].includes(project.etapa) || Boolean(history?.relacao);
   });
   const unscheduledProjects = activeProjects.filter(project => !project.inicio || !project.fim);
   const missingNextAction = activeProjects.filter(project => !latestProjectHistory(project.id)?.proxima_acao);
@@ -2104,7 +2226,7 @@ function renderReportAttention(projects) {
     ].filter(Boolean).join(' ')],
     ['Validação / dependências', dependentProjects.length ? dependentProjects.map(project => {
       const history = latestProjectHistory(project.id);
-      return `${project.nome}: ${history?.relacao || project.status}`;
+      return `${project.nome}: ${history?.relacao || project.etapa}`;
     }).join('; ') : 'Nenhuma dependência ou validação pendente registrada.'],
     ['Projetos sem cronograma', unscheduledProjects.length ? unscheduledProjects.map(project => project.nome).join('; ') : 'Todos os projetos em aberto possuem início e fim cadastrados.'],
     ['Qualidade dos registros', missingNextAction.length ? `Próxima ação não informada em: ${missingNextAction.map(project => project.nome).join('; ')}.` : 'Todos os projetos em aberto possuem próxima ação registrada.']

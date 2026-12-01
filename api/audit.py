@@ -30,8 +30,13 @@ ACTION_LABELS = {
 
 PROJECT_FIELDS = (
     ("id", "ID"), ("nome", "Nome"), ("tipo", "Tipo"), ("escopo", "Escopo"), ("unidades", "Unidades"),
-    ("beneficios", "Benefícios"), ("responsavel", "Responsável (texto)"), ("prioridade", "Prioridade"),
-    ("inicio", "Início"), ("fim", "Fim"), ("status", "Status"),
+    ("beneficios", "Benefícios"), ("responsavel", "Responsável (texto)"), ("objetivo", "Objetivo"),
+    ("area_solicitante", "Área solicitante"), ("solicitante", "Solicitante"),
+    ("prioridade", "Prioridade"), ("criticidade", "Criticidade"),
+    ("inicio", "Início"), ("fim_previsto", "Fim previsto"), ("fim_real", "Fim real"),
+    ("percentual_conclusao", "Percentual de conclusão"), ("tecnologias", "Tecnologias"),
+    ("dependencias", "Dependências"), ("riscos", "Riscos"), ("esforco_horas", "Esforço (horas)"),
+    ("fim", "Fim (legado)"), ("etapa", "Etapa do projeto"), ("status", "Situação do prazo"),
 )
 ACTIVITY_FIELDS = (
     ("data_evento", "Data do registro"), ("inicio", "Início"), ("fim", "Fim"), ("autor", "Autor"),

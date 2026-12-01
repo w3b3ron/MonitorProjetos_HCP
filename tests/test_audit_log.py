@@ -247,7 +247,7 @@ def test_unseen_changes_and_mark_seen(env):
 
 
 def test_own_changes_are_not_counted_as_unseen(env):
-    env.post("/api/projects", json=project("P1", responsible_ids=["ana"]))
+    env.post("/api/projects", json=project("P1", responsible_ids=["ana"], status="Não iniciado"))
     with env.session_factory() as db:
         db.add(ProjectView(project_id="P1", user_id="ana", viewed_at=datetime.now(timezone.utc)))
         db.commit()

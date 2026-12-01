@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -15,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from datetime import date, datetime, timezone
 from io import BytesIO
+from typing import Literal
 
 import copy
 
@@ -24,7 +26,7 @@ from .audit import (
     actor_name_of, describe_tasks,
 )
 from .database import get_db
-from .models import AuditLog, AuditLogViewer, History, Project, ProjectComment, ProjectResponsible, ProjectView, Unit, User
+from .models import AuditLog, AuditLogViewer, Entrega, History, Project, ProjectComment, ProjectResponsible, ProjectView, Unit, User
 from .throttle import client_ip, clear_login_failures, ensure_login_allowed, record_login_failure, register_signup_attempt
 from .version import APP_RELEASED, APP_VERSION
 from .security import create_access_token, get_current_user, hash_password, require_admin, verify_password
@@ -58,12 +60,51 @@ class ProjectPayload(BaseModel):
     unidades: str = ""
     beneficios: str = ""
     responsavel: str = ""
+    objetivo: str = ""
+    area_solicitante: str = ""
+    solicitante: str = ""
     prioridade: str = "Média"
+    criticidade: str = "Média"
     inicio: date | None = None
     fim: date | None = None
-    status: str = "Não iniciado"
+    fim_previsto: date | None = None
+    fim_real: date | None = None
+    percentual_conclusao: int = Field(default=0, ge=0, le=100)
+    tecnologias: str = ""
+    dependencias: str = ""
+    riscos: str = ""
+    esforco_horas: float = Field(default=0, ge=0)
+    status: Literal["Não iniciado", "No prazo", "Atrasado", "Pausado", "Bloqueado", "Concluído"] | None = None
+    etapa: Literal[
+        "Não iniciado", "Em andamento", "Em validação", "Aguardando terceiro",
+        "Em espera", "Bloqueado", "Concluído",
+    ] = "Não iniciado"
     responsible_ids: list[str] = Field(default_factory=list)
     expected_updated_at: datetime | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_legacy_status(cls, values):
+        if not isinstance(values, dict):
+            return values
+        values = values.copy()
+        legacy_status = values.get("status")
+        legacy_stages = (
+            "Não iniciado", "Em andamento", "Em validação", "Aguardando terceiro",
+            "Em espera", "Bloqueado", "Concluído",
+        )
+        if legacy_status in legacy_stages and "etapa" not in values:
+            values["etapa"] = legacy_status
+            values["status"] = None
+        return values
+
+
+class EntregaPayload(BaseModel):
+    descricao: str = Field(min_length=1)
+    data_prevista: date | None = None
+    data_real: date | None = None
+    status: Literal["Pendente", "Em andamento", "Concluído", "Atrasado"] = "Pendente"
+    responsavel: str = ""
 
 
 class HistoryPayload(BaseModel):
@@ -75,7 +116,10 @@ class HistoryPayload(BaseModel):
     expected_updated_at: datetime | None = None
     descricao: str
     proxima_acao: str = ""
-    status_apos: str = "Não iniciado"
+    status_apos: Literal[
+        "Não iniciado", "Em andamento", "Em validação", "Aguardando terceiro",
+        "Em espera", "Bloqueado", "Concluído",
+    ] = "Não iniciado"
     relacao: str = ""
     tarefas: list[dict] = Field(default_factory=list)
     # Confirmação do usuário para estender o fim do projeto quando a atividade termina depois dele.
@@ -108,6 +152,7 @@ def apply_activity_deadline(project: Project, payload: HistoryPayload) -> bool:
             ),
         )
     project.fim = payload.fim
+    project.fim_previsto = payload.fim
     return True
 
 
@@ -136,7 +181,64 @@ def user_public_dict(user: User) -> dict:
 def project_dict(project: Project) -> dict:
     return {key: getattr(project, key) for key in (
         "id", "nome", "tipo", "escopo", "unidades", "beneficios", "responsavel",
-        "prioridade", "inicio", "fim", "status", "created_by", "created_at", "updated_at")}
+        "objetivo", "area_solicitante", "solicitante", "prioridade", "criticidade",
+        "inicio", "fim", "fim_previsto", "fim_real", "percentual_conclusao",
+        "tecnologias", "dependencias", "riscos", "esforco_horas", "status", "etapa",
+        "created_by", "created_at", "updated_at")} | {
+            "entregas": [entrega_dict(entrega) for entrega in project.entregas]
+        }
+
+
+def entrega_dict(entrega: Entrega) -> dict:
+    return {key: getattr(entrega, key) for key in (
+        "id", "projeto_id", "descricao", "data_prevista", "data_real", "status",
+        "responsavel", "criado_em", "atualizado_em")}
+
+
+def calc_status_project(project: Project) -> str:
+    if project.percentual_conclusao == 100:
+        return "Concluído"
+    if project.fim_previsto is None or project.inicio is None:
+        return "Não iniciado"
+    if date.today() > project.fim_previsto and project.percentual_conclusao < 100:
+        return "Atrasado"
+    return "No prazo"
+
+
+def project_payload_values(payload: ProjectPayload, *, creating: bool = False) -> dict:
+    values = payload.model_dump(exclude={"expected_updated_at", "responsible_ids", "status"})
+    new_fields = {
+        "objetivo", "area_solicitante", "solicitante", "fim_previsto", "fim_real",
+        "percentual_conclusao", "tecnologias", "dependencias", "riscos", "esforco_horas",
+        "criticidade", "etapa",
+    }
+    if not creating:
+        for field in new_fields - payload.model_fields_set:
+            values.pop(field, None)
+
+    if "fim_previsto" in payload.model_fields_set:
+        values["fim"] = payload.fim_previsto
+        values["fim_previsto"] = payload.fim_previsto
+    elif "fim" in payload.model_fields_set:
+        values["fim_previsto"] = payload.fim
+    elif creating:
+        values["fim_previsto"] = payload.fim
+    else:
+        values.pop("fim", None)
+        values.pop("fim_previsto", None)
+    return values
+
+
+def project_status_from_payload(payload: ProjectPayload, values: dict, existing: Project | None = None) -> str:
+    if payload.status is not None:
+        return payload.status
+    if existing is not None:
+        existing_values = {key: getattr(existing, key) for key in Project.__table__.columns.keys()}
+        existing_values.update(values)
+        project = Project(**existing_values)
+    else:
+        project = Project(**values)
+    return calc_status_project(project)
 
 
 def history_dict(item: History) -> dict:
@@ -161,18 +263,25 @@ def sync_project_status(db: Session, project: Project) -> None:
         .order_by(History.data_evento.desc(), History.id.desc())
         .limit(1)
     )
-    project.status = latest_status or "Não iniciado"
+    project.etapa = latest_status or "Não iniciado"
+    project.status = calc_status_project(project)
 
 
 def sync_project_status_logged(db: Session, project: Project, cause: str) -> None:
     """sync_project_status + registro no log quando o status do projeto muda por consequência de uma atividade."""
     old_status = project.status
+    old_stage = project.etapa
     sync_project_status(db, project)
+    changes = []
+    if project.etapa != old_stage:
+        changes.append({"campo": "Etapa", "antes": format_value(old_stage), "depois": format_value(project.etapa)})
     if project.status != old_status:
+        changes.append({"campo": "Status", "antes": format_value(old_status), "depois": format_value(project.status)})
+    if changes:
         record_audit(
             db, project_id=project.id, project_name=project.nome, action="status_changed", actor=None,
             entity="project", entity_label=cause,
-            changes=[{"campo": "Status", "antes": format_value(old_status), "depois": format_value(project.status)}],
+            changes=changes,
         )
 
 
@@ -315,7 +424,10 @@ def change_password(payload: ChangePasswordPayload, request: Request, db: Sessio
 
 @router.get("/projects")
 def get_projects(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.id)).all()
+    projects = db.scalars(select(Project).options(
+        selectinload(Project.responsibles).selectinload(ProjectResponsible.user),
+        selectinload(Project.entregas),
+    ).order_by(Project.id)).all()
     result = []
     for project in projects:
         item = project_dict(project)
@@ -325,6 +437,69 @@ def get_projects(db: Session = Depends(get_db), _: User = Depends(get_current_us
         result.append(item)
     return result
 
+
+@router.get("/projects/{project_id}/entregas")
+def get_project_entregas(
+    project_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    if db.get(Project, project_id) is None:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado")
+    entregas = db.scalars(
+        select(Entrega).where(Entrega.projeto_id == project_id).order_by(Entrega.id)
+    ).all()
+    return [entrega_dict(entrega) for entrega in entregas]
+
+
+@router.post("/projects/{project_id}/entregas", status_code=status.HTTP_201_CREATED)
+def create_entrega(
+    project_id: str,
+    payload: EntregaPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    require_project_editor(db, user, project_id)
+    entrega = Entrega(projeto_id=project_id, **payload.model_dump())
+    db.add(entrega)
+    db.commit()
+    db.refresh(entrega)
+    return entrega_dict(entrega)
+
+
+@router.put("/entregas/{entrega_id}")
+def update_entrega(
+    entrega_id: int,
+    payload: EntregaPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    entrega = db.get(Entrega, entrega_id)
+    if entrega is None:
+        raise HTTPException(status_code=404, detail="Entrega não encontrada")
+    require_project_editor(db, user, entrega.projeto_id)
+    for key, value in payload.model_dump().items():
+        setattr(entrega, key, value)
+    db.commit()
+    db.refresh(entrega)
+    return entrega_dict(entrega)
+
+
+@router.delete("/entregas/{entrega_id}")
+def delete_entrega(
+    entrega_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    entrega = db.get(Entrega, entrega_id)
+    if entrega is None:
+        raise HTTPException(status_code=404, detail="Entrega não encontrada")
+    require_project_editor(db, user, entrega.projeto_id)
+    db.delete(entrega)
+    db.commit()
+    return {"id": entrega_id}
+
+
 @router.get("/history")
 def get_history(project_id: str | None = None, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     query = select(History).order_by(History.data_evento.desc(), History.id.desc())
@@ -332,7 +507,10 @@ def get_history(project_id: str | None = None, db: Session = Depends(get_db), _:
         query = query.where(History.projeto_id == project_id)
     return [history_dict(item) for item in db.scalars(query).all()]
 def _consolidated_report_rows(db: Session) -> list[dict]:
-    projects = db.scalars(select(Project).options(selectinload(Project.responsibles).selectinload(ProjectResponsible.user)).order_by(Project.unidades, Project.nome)).all()
+    projects = db.scalars(select(Project).options(
+        selectinload(Project.responsibles).selectinload(ProjectResponsible.user),
+        selectinload(Project.entregas),
+    ).order_by(Project.unidades, Project.nome)).all()
     rows: list[dict] = []
     for project in projects:
         item = project_dict(project)
@@ -352,7 +530,11 @@ def get_consolidated_report(
     if format == "xlsx":
         buffer = BytesIO()
         headers = list(rows[0].keys()) if rows else ["id", "nome"]
-        worksheet_rows = [headers] + [[row.get(header, "") for header in headers] for row in rows]
+        worksheet_rows = [headers] + [[
+            json.dumps(row.get(header), ensure_ascii=False, default=str)
+            if isinstance(row.get(header), (dict, list)) else row.get(header, "")
+            for header in headers
+        ] for row in rows]
         xlsx_data = _build_xlsx(worksheet_rows, sheet_name="Consolidado")
         buffer.write(xlsx_data)
         buffer.seek(0)
@@ -425,7 +607,9 @@ def confirm_password_reset(payload: dict, db: Session = Depends(get_db)):
 def create_project(payload: ProjectPayload, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     if db.get(Project, payload.id):
         raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
-    project = Project(**payload.model_dump(exclude={"expected_updated_at", "responsible_ids"}))
+    values = project_payload_values(payload, creating=True)
+    project = Project(**values)
+    project.status = project_status_from_payload(payload, values)
     project.created_by = user.id
     db.add(project)
     db.flush()
@@ -569,18 +753,20 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
     project = require_project_editor(db, user, project_id)
     ensure_not_stale(project.updated_at, payload.expected_updated_at, "Este projeto foi alterado desde que você o abriu. Reabra e tente novamente.")
 
-    values = payload.model_dump(exclude={"expected_updated_at", "responsible_ids"})
+    values = project_payload_values(payload)
     if project_id != payload.id:
         if db.get(Project, payload.id) is not None:
             raise HTTPException(status_code=409, detail="Já existe um projeto com este ID")
         values["created_at"] = project.created_at
         values["created_by"] = project.created_by
+        values["status"] = project_status_from_payload(payload, values, project)
         before = snapshot(project, PROJECT_FIELDS)
         replacement = Project(**values)
         db.add(replacement)
         try:
             db.flush()
             db.execute(update(History).where(History.projeto_id == project_id).values(projeto_id=payload.id))
+            db.execute(update(Entrega).where(Entrega.projeto_id == project_id).values(projeto_id=payload.id))
             db.execute(update(ProjectResponsible).where(
                 ProjectResponsible.project_id == project_id
             ).values(project_id=payload.id))
@@ -604,6 +790,7 @@ def update_project(project_id: str, payload: ProjectPayload, db: Session = Depen
     before = snapshot(project, PROJECT_FIELDS)
     for key, value in values.items():
         setattr(project, key, value)
+    project.status = project_status_from_payload(payload, values, project)
     changes = diff_fields(before, snapshot(project, PROJECT_FIELDS), PROJECT_FIELDS)
     if changes:
         record_audit(
@@ -625,7 +812,12 @@ def delete_project(project_id: str, db: Session = Depends(get_db), user: User = 
     entry = record_audit(
         db, project_id=project.id, project_name=project.nome, action="project_deleted", actor=user,
         entity="project", entity_label=project.nome,
-        changes=diff_fields(snapshot(project, PROJECT_FIELDS), {}, [f for f in PROJECT_FIELDS if f[0] in {"nome", "status", "inicio", "fim"}])
+        changes=diff_fields(
+            snapshot(project, PROJECT_FIELDS), {},
+            [f for f in PROJECT_FIELDS if f[0] in {
+                "nome", "status", "inicio", "fim", "fim_previsto", "fim_real", "percentual_conclusao",
+            }],
+        )
         + [{"campo": "Atividades removidas", "antes": str(activity_count), "depois": "0"}],
     )
     db.flush()

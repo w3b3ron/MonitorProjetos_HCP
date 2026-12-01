@@ -241,7 +241,7 @@
       <header class="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 class="text-2xl font-bold text-slate-800">Kanban</h1>
-          <p class="text-slate-500 text-sm mt-1">Projetos por status. Ao mover um cartão, você registra a atividade que explica a mudança.</p>
+          <p class="text-slate-500 text-sm mt-1">Projetos por etapa. Ao mover um cartão, registre a atividade que explica a mudança.</p>
         </div>
         <button onclick="switchView('projects')" class="text-sm font-medium text-brand-600 hover:underline">Ver em lista</button>
       </header>
@@ -252,7 +252,7 @@
         </select>
         <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="kanban-mine" onchange="renderKanban()"> Só meus projetos</label>
       </div>
-      <div id="kanban-board" class="flex gap-3 overflow-x-auto pb-3"></div>
+      <div id="kanban-board" class="kanban-board scrollbar-thin flex gap-3 overflow-x-auto pb-3"></div>
     </section>
 
     <!-- ========== CRONOGRAMA (GANTT) ========== -->
@@ -353,7 +353,7 @@
 
   <!-- ========== MOBILE BOTTOM NAV ========== -->
   <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 safe-bottom z-40">
-    <div id="mobile-nav-items" class="grid grid-cols-6 items-center px-1 py-1">
+    <div id="mobile-nav-items" class="grid grid-cols-8 items-center px-1 py-1">
       <button onclick="switchView('dashboard')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-brand-600" id="mnav-dashboard" aria-label="Dashboard">
         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
         <span class="text-[9px] font-medium">Dashboard</span>
@@ -361,6 +361,10 @@
       <button onclick="switchView('projects')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-projects" aria-label="Projetos">
         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
         <span class="text-[9px] font-medium">Projetos</span>
+      </button>
+      <button onclick="switchView('kanban')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-kanban" aria-label="Kanban">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v11h-4z"/></svg>
+        <span class="text-[9px] font-medium">Kanban</span>
       </button>
       <button onclick="switchView('cronograma')" class="flex min-w-0 flex-col items-center gap-0.5 py-1 text-slate-400" id="mnav-cronograma" aria-label="Cronograma">
         <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
@@ -584,7 +588,7 @@
             </div>
           </div>
           <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Status Atual *</label>
+            <label class="block text-xs font-medium text-slate-500 mb-1">Etapa atual *</label>
             <select id="proj-status" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-100 outline-none text-sm">
               <option value="Não iniciado">Não iniciado</option>
               <option value="Em andamento">Em andamento</option>
