@@ -148,6 +148,7 @@ def test_stale_activity_edit_is_rejected_without_overwriting(client):
     ))
     assert first_edit.status_code == 200
     assert first_edit.json()["descricao"] == "Primeira edição"
+    assert first_edit.json()["updated_at"] != original_version
 
     stale_edit = client.put(url, json=activity(
         descricao="Edição desatualizada", expected_updated_at=original_version,

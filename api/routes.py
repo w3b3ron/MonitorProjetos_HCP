@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select, update, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Literal
 
@@ -871,6 +871,13 @@ def update_history(history_id: int, payload: HistoryPayload, db: Session = Depen
         setattr(item, key, value)
     changes = diff_fields(before, snapshot(item, ACTIVITY_FIELDS), ACTIVITY_FIELDS) + diff_tasks(before_tasks, item.tarefas)
     if changes:
+        current_version = item.updated_at
+        if current_version.tzinfo is None:
+            current_version = current_version.replace(tzinfo=timezone.utc)
+        item.updated_at = max(
+            datetime.now(timezone.utc),
+            current_version + timedelta(microseconds=1),
+        )
         record_audit(
             db, project_id=project.id, project_name=project.nome, action="activity_updated", actor=user,
             entity="activity", entity_label=activity_label(item), changes=changes,

@@ -121,10 +121,11 @@ def test_everything_is_logged_in_the_audit_log(env):
 
 
 def test_comment_by_someone_else_counts_as_unseen_for_the_responsible(env):
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
     from api.models import ProjectView
     with env.session_factory() as db:
-        db.add(ProjectView(project_id="P1", user_id="ana", viewed_at=datetime.now(timezone.utc)))
+        viewed_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        db.add(ProjectView(project_id="P1", user_id="ana", viewed_at=viewed_at))
         db.commit()
     comment(env, "olá, Ana")  # admin
     env.as_user("ana")

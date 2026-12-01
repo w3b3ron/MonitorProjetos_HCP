@@ -4,7 +4,6 @@ let DATA = { projects: [], history: [] };
 let USERS = [];
 let PROJECT_RESPONSIBLES = [];
 let PROJECT_VIEWED_IDS = [];
-let updateOpenedFromKanban = false;
 let AUDIT_LATEST = [];
 let AUDIT_UNSEEN = {};
 let UNITS = DEFAULT_UNITS.slice();
@@ -1995,8 +1994,6 @@ function switchView(view) {
   if (reportEl) reportEl.classList.toggle('hidden', view !== 'relatorio');
   const auditEl = document.getElementById('view-alteracoes');
   if (auditEl) auditEl.classList.toggle('hidden', view !== 'alteracoes');
-  const kanbanEl = document.getElementById('view-kanban');
-  if (kanbanEl) kanbanEl.classList.toggle('hidden', view !== 'kanban');
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.remove('bg-brand-600','text-white');
     b.classList.add('text-slate-300','hover:bg-slate-800');
@@ -2026,7 +2023,6 @@ function switchView(view) {
   if (view === 'kanban') renderKanban();
   if (view === 'cronograma') renderGantt();
   if (view === 'alteracoes') initAuditView();
-  if (view === 'kanban') renderKanban();
 }
 
 function generateReport() {
@@ -2531,77 +2527,4 @@ async function deleteComment(id) {
   } catch (error) {
     showToast(error.message || 'Não foi possível excluir o comentário.');
   }
-}
-
-
-// ========== KANBAN ==========
-// O status do projeto vem da atividade mais recente. Por isso, mover um cartão abre o formulário de
-// nova atividade já com o status de destino: o histórico, o log e as regras de prazo continuam valendo.
-const KANBAN_STATUSES = ['Não iniciado', 'Em andamento', 'Em validação', 'Aguardando terceiro', 'Em espera', 'Bloqueado', 'Concluído'];
-
-function kanbanFilteredProjects() {
-  const query = (document.getElementById('kanban-search')?.value || '').trim().toLowerCase();
-  const priority = document.getElementById('kanban-prioridade')?.value || '';
-  const onlyMine = !!document.getElementById('kanban-mine')?.checked;
-  return DATA.projects.filter(project => {
-    if (priority && project.prioridade !== priority) return false;
-    if (onlyMine && !(project.created_by === CURRENT_USER_ID || isCurrentUserResponsible(project.id))) return false;
-    if (query && ![project.id, project.nome, project.responsavel].some(value => String(value || '').toLowerCase().includes(query))) return false;
-    return true;
-  });
-}
-
-function kanbanCardHtml(project) {
-  const editable = canEditProject(project);
-  const pendingTasks = DATA.history.reduce((count, update) => update.projeto_id !== project.id || !Array.isArray(update.tarefas)
-    ? count : count + update.tarefas.filter(task => !task.concluida).length, 0);
-  const moveSelect = editable
-    ? '<label class="sr-only" for="kanban-move-' + escapeHtml(project.id) + '">Mover ' + escapeHtml(project.id) + ' para</label>' +
-      '<select id="kanban-move-' + escapeHtml(project.id) + '" onclick="event.stopPropagation()" onchange="requestKanbanMove(' + inlineJsArgument(project.id) + ', this.value); this.value=\'\'" class="mt-2 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600">' +
-      '<option value="">Mover para…</option>' + KANBAN_STATUSES.filter(status => status !== project.status).map(status => '<option value="' + escapeHtml(status) + '">' + escapeHtml(status) + '</option>').join('') + '</select>'
-    : '';
-  return '<div class="kanban-card cursor-pointer rounded-xl border border-slate-200 bg-white p-3 shadow-sm hover:border-brand-300" data-project-id="' + escapeHtml(project.id) + '"' +
-    (editable ? ' draggable="true" ondragstart="kanbanDragStart(event, ' + inlineJsArgument(project.id) + ')"' : '') +
-    ' onclick="openModal(' + inlineJsArgument(project.id) + ')">' +
-    '<p class="font-mono text-[11px] text-slate-400">' + escapeHtml(project.id) + '</p>' +
-    '<p class="mt-0.5 text-sm font-medium leading-snug text-slate-800">' + escapeHtml(shortText(project.nome, 90)) + '</p>' +
-    '<div class="mt-2 flex flex-wrap gap-1">' + badge(prioridadeBadge(project.prioridade), project.prioridade || '—') + badge(situacaoBadge(project.situacao), project.situacao || '—') + '</div>' +
-    '<p class="mt-2 text-xs text-slate-500">' + escapeHtml(shortText(project.responsavel || 'Sem responsável', 40)) + (project.fim ? ' · fim ' + escapeHtml(formatDate(project.fim)) : '') + '</p>' +
-    (pendingTasks ? '<p class="mt-1 text-xs font-medium text-amber-700">' + pendingTasks + (pendingTasks === 1 ? ' tarefa pendente' : ' tarefas pendentes') + '</p>' : '') +
-    moveSelect + '</div>';
-}
-
-function renderKanban() {
-  const board = document.getElementById('kanban-board');
-  if (!board) return;
-  const projects = kanbanFilteredProjects();
-  board.innerHTML = KANBAN_STATUSES.map(status => {
-    const cards = projects.filter(project => (KANBAN_STATUSES.includes(project.status) ? project.status : 'Não iniciado') === status);
-    return '<section class="kanban-column w-72 shrink-0 rounded-2xl bg-slate-100 p-2" data-status="' + escapeHtml(status) + '" ondragover="event.preventDefault()" ondrop="kanbanDrop(event, ' + inlineJsArgument(status) + ')" aria-label="' + escapeHtml(status) + '">' +
-      '<header class="flex items-center justify-between px-1 py-1.5">' + badge(statusBadge(status), status) + '<span class="text-xs font-medium text-slate-500">' + cards.length + '</span></header>' +
-      '<div class="space-y-2">' + (cards.length ? cards.map(kanbanCardHtml).join('') : '<p class="px-1 py-3 text-center text-xs text-slate-400">Nenhum projeto</p>') + '</div></section>';
-  }).join('');
-}
-
-function kanbanDragStart(event, projectId) {
-  event.dataTransfer.setData('text/plain', projectId);
-  event.dataTransfer.effectAllowed = 'move';
-}
-
-function kanbanDrop(event, status) {
-  event.preventDefault();
-  const projectId = event.dataTransfer.getData('text/plain');
-  if (projectId) requestKanbanMove(projectId, status);
-}
-
-function requestKanbanMove(projectId, status) {
-  const project = DATA.projects.find(item => item.id === projectId);
-  if (!project || !status || status === project.status) return;
-  if (!canEditProject(project)) return showToast('Somente o criador, responsáveis ou administradores podem mover este projeto');
-  currentProjectId = projectId;
-  openUpdateForm();
-  updateOpenedFromKanban = true;
-  document.getElementById('upd-status').value = status;
-  document.getElementById('upd-texto').value = 'Projeto movido no Kanban de "' + project.status + '" para "' + status + '".';
-  document.getElementById('upd-texto').focus();
 }
