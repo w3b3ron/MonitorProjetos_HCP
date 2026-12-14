@@ -364,3 +364,8 @@
       .report-table tr { break-inside: avoid; page-break-inside: avoid; }
       * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     }
+
+/* Menu inferior no celular: uma linha só, com rolagem lateral quando houver mais itens do que cabem. */
+.mobile-nav-scroll { -webkit-overflow-scrolling: touch; scrollbar-width: none; scroll-snap-type: x proximity; }
+.mobile-nav-scroll::-webkit-scrollbar { display: none; }
+.mobile-nav-scroll > * { scroll-snap-align: start; }

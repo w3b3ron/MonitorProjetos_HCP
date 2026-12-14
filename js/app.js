@@ -13,8 +13,8 @@ let CURRENT_USER_ID = null;
 let currentProjectId = null;
 let updateOpenedFromKanban = false;
 // Versão dos arquivos do site; deve ser igual à de api/version.py (um teste confere).
-const APP_VERSION = '1.2.1';
-const APP_RELEASED = '2026-12-01';
+const APP_VERSION = '1.2.2';
+const APP_RELEASED = '2026-12-13';
 let projectVersionAtOpen = null; // Para controle de concorrência
 let activityVersionAtOpen = null; // Versão da atividade aberta para edição
 let projectIdAtOpen = null;
@@ -349,7 +349,6 @@ async function checkUserSession() {
     document.getElementById('btn-admin').classList.add('hidden');
     document.getElementById('btn-admin').classList.remove('flex');
     document.getElementById('btn-admin-mobile').classList.add('hidden');
-    document.getElementById('mobile-nav-items').classList.replace('grid-cols-7', 'grid-cols-6');
     document.getElementById('current-user-name').textContent = '';
     document.getElementById('current-user-name').classList.add('hidden');
     init();
@@ -510,13 +509,11 @@ async function handleLogout() {
 async function checkAdminStatus() {
   const adminButton = document.getElementById('btn-admin');
   const mobileAdminButton = document.getElementById('btn-admin-mobile');
-  const mobileNavItems = document.getElementById('mobile-nav-items');
   const userName = document.getElementById('current-user-name');
   CURRENT_IS_ADMIN = false;
   adminButton.classList.add('hidden');
   adminButton.classList.remove('flex');
   mobileAdminButton.classList.add('hidden');
-  mobileNavItems.classList.replace('grid-cols-7', 'grid-cols-6');
   userName.textContent = '';
   userName.classList.add('hidden');
 
@@ -550,7 +547,6 @@ async function checkAdminStatus() {
     adminButton.classList.add('flex');
     mobileAdminButton.classList.remove('hidden');
     mobileAdminButton.classList.add('flex');
-    mobileNavItems.classList.replace('grid-cols-6', 'grid-cols-7');
   }
   return true;
 }
